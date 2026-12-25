@@ -1,7 +1,9 @@
 //! The whole game translated (`FCOP_EXE`, read only), and its functions run from random states
 //! both as machine code and as the module (in wasmi). Nothing starts the game: one function at
-//! a time on made-up memory, and a run that leaves the recompiled code or memory, runs out of
-//! fuel or traps is not compared. `ONLY=<hex address>` one function, `SEED=<n>` other values.
+//! a time on made-up memory. A run that leaves memory or runs out of fuel is not compared; one
+//! that leaves the recompiled code or traps must do so in the machine code too; a trap only a
+//! module can have (a bad jump, a wrong signature) fails. `ONLY=<hex address>` one function,
+//! `SEED=<n>` other values.
 #![cfg(feature = "translate")]
 
 mod common;
@@ -16,7 +18,7 @@ use fcop::translate::{Options, Translated, translate};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use wasmi::{Caller, Config, Engine, Error, Global, Linker, MemoryType, Module, Mutability, Nullable, Ref, RefType, Store, Table, TableType, TypedFunc, Val};
+use wasmi::{Caller, Config, Engine, Error, Global, Linker, MemoryType, Module, Mutability, Nullable, Ref, RefType, Store, Table, TableType, TrapCode, TypedFunc, Val};
 
 const LIMIT: u32 = 32 << 20;
 /// restored before every run: everything a stray pointer is likely to reach
@@ -30,6 +32,9 @@ const COUNTDOWN_AT: u32 = 0x0180_1004;
 const RET_MAGIC: u32 = 0x7ffe_0000;
 const FUEL: u64 = 200_000;
 const TRIALS: usize = 12;
+/// ends the machine code must share
+const LEFT: &str = "left the recompiled code";
+const TRAPPED: &str = "int3 or other trap in the game's code";
 
 struct Rng(u64);
 impl Rng {
@@ -91,10 +96,10 @@ fn strict(mem: &Memory, t: &Translated) -> (Store<State>, TypedFunc<(i32, i32), 
         let g = Global::new(&mut store, Val::I32(at as i32), Mutability::Const);
         l.define("env", name, g).unwrap();
     }
-    l.func_wrap("env", "rt_lookup", |c: Caller<'_, State>, _: i32, addr: i32| -> Result<i32, Error> { c.data().slots.get(&(addr as u32)).map(|&s| s as i32).ok_or_else(|| ends("left the recompiled code")) }).unwrap();
-    l.func_wrap("env", "rt_foreign", |_: Caller<'_, State>, _: i32| -> Result<(), Error> { Err(ends("left the recompiled code")) }).unwrap();
+    l.func_wrap("env", "rt_lookup", |c: Caller<'_, State>, _: i32, addr: i32| -> Result<i32, Error> { c.data().slots.get(&(addr as u32)).map(|&s| s as i32).ok_or_else(|| ends(LEFT)) }).unwrap();
+    l.func_wrap("env", "rt_foreign", |_: Caller<'_, State>, _: i32| -> Result<(), Error> { Err(ends(LEFT)) }).unwrap();
     l.func_wrap("env", "rt_unimpl", |_: Caller<'_, State>, _: i32, _: i32| -> Result<(), Error> { Err(ends("unimplemented instruction")) }).unwrap();
-    l.func_wrap("env", "rt_trap", |_: Caller<'_, State>, _: i32, _: i32, _: i32| -> Result<(), Error> { Err(ends("int3 or other trap in the game's code")) }).unwrap();
+    l.func_wrap("env", "rt_trap", |_: Caller<'_, State>, _: i32, _: i32, _: i32| -> Result<(), Error> { Err(ends(TRAPPED)) }).unwrap();
     l.func_wrap("env", "rt_rdtsc", |_: Caller<'_, State>, _: i32| -> Result<(), Error> { Err(ends("reads the CPU's clock")) }).unwrap();
     l.func_wrap("env", "rt_hook", |_: Caller<'_, State>, _: i32, _: i32| -> Result<(), Error> { Err(ends("hook")) }).unwrap();
     l.func_wrap("env", "rt_cpuid", |c: Caller<'_, State>, at: i32| rt::rt_cpuid(cpu(&c, at))).unwrap();
@@ -201,7 +206,19 @@ fn the_whole_game_runs_alike() {
                 store.set_fuel(FUEL).unwrap();
                 if let Err(e) = enter.call(&mut store, (CPU_AT as i32, t.slots[&addr] as i32)) {
                     let why = e.as_trap_code().map(|c| format!("{c:?}")).unwrap_or_else(|| e.to_string());
-                    *ended.entry(why).or_default() += 1;
+                    // only a fault of the writer's or the lifter's ends a module like this
+                    if matches!(e.as_trap_code(), Some(TrapCode::UnreachableCodeReached | TrapCode::IndirectCallToNull | TrapCode::BadSignature | TrapCode::IntegerDivisionByZero | TrapCode::IntegerOverflow)) {
+                        return Some(Some(format!("the module trapped: {why}")));
+                    }
+                    *ended.entry(why.clone()).or_default() += 1;
+                    if why == LEFT || why == TRAPPED {
+                        let mut second = setup();
+                        EVENT.store(false, Ordering::Relaxed);
+                        c.call(&mut second, addr);
+                        if !EVENT.load(Ordering::Relaxed) {
+                            return Some(Some(format!("the module ended ({why}) where the machine code went on")));
+                        }
+                    }
                     return None;
                 }
                 unsafe { std::ptr::copy_nonoverlapping(shared as *const Cpu, &mut first as *mut Cpu, 1) };
@@ -218,9 +235,9 @@ fn the_whole_game_runs_alike() {
             if outcome.is_some() {
                 // a stray write outside the restored memory shows as a difference: rule it out
                 full.set(true);
-                match once(&mut ended) {
-                    Some(again) => outcome = again,
-                    None => continue,
+                // a rerun that ends early does not take back a difference already seen
+                if let Some(again) = once(&mut ended) {
+                    outcome = again;
                 }
             }
             compared += 1;
