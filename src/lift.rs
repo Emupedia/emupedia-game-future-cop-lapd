@@ -1113,7 +1113,13 @@ impl<'a, 'f> Lifter<'a, 'f> {
             let other = self.b.create_block();
             sw.emit(&mut self.b, t, other);
             self.b.switch_to_block(other);
-            self.jump_dyn(t);
+            // the browser's code: a table that holds every index needs no search of the
+            // function's instructions, which would tangle every loop around it
+            if matches!(self.memory, GuestMemory::Linear { .. }) && self.f.proven.contains(&i.ip32()) {
+                self.exit_to(t, None);
+            } else {
+                self.jump_dyn(t);
+            }
         } else {
             // tail jump through a pointer (import thunks, function pointers)
             self.exit_to(t, None);

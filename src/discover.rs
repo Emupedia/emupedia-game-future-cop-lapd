@@ -48,6 +48,8 @@ pub struct Func {
     pub ins: BTreeSet<u32>,
     /// jmp [index*4 + table]: the instruction's address -> its targets
     pub tables: HashMap<u32, Vec<u32>>,
+    /// jump instructions whose table holds every index their range check lets through
+    pub proven: HashSet<u32>,
     pub targets: HashSet<u32>,
     pub calls: HashSet<u32>,
 }
@@ -65,11 +67,47 @@ impl Func {
             name,
             ins: BTreeSet::new(),
             tables: HashMap::new(),
+            proven: HashSet::new(),
             targets: HashSet::new(),
             calls: HashSet::new(),
         };
         f.decode(code);
+        f.proven = f.prove_tables(code);
         f
+    }
+
+    /// The jump tables whose range check just before the jump allows no more indices than the
+    /// table has: `cmp index, N; ja` (or `jae`), or `and index, mask`. Only when nothing jumps
+    /// or enters between the check and the jump.
+    fn prove_tables(&self, code: &mut Code) -> HashSet<u32> {
+        // the instruction that runs on into `at`
+        let before = |code: &mut Code, at: u32| {
+            let &a = self.ins.range(..at).next_back()?;
+            code.at(a).filter(|p| a + p.len() as u32 == at)
+        };
+        let entered = |a: u32| a == self.entry || self.targets.contains(&a);
+        let mut proven = HashSet::new();
+        for (&jmp, table) in &self.tables {
+            let Some(i) = code.at(jmp) else { continue };
+            let Some(last) = before(code, jmp).filter(|_| !entered(jmp)) else { continue };
+            let immediate = |p: &Instruction| {
+                let on_index = p.op0_kind() == OpKind::Register && p.op0_register() == i.memory_index();
+                (on_index && matches!(p.op1_kind(), OpKind::Immediate8to32 | OpKind::Immediate32)).then(|| u64::from(p.immediate(1) as u32))
+            };
+            let needed = match last.mnemonic() {
+                Mnemonic::And => immediate(&last).map(|mask| mask + 1),
+                Mnemonic::Ja | Mnemonic::Jae if !entered(last.ip32()) => before(code, last.ip32())
+                    .filter(|c| c.mnemonic() == Mnemonic::Cmp)
+                    .and_then(|c| immediate(&c))
+                    .map(|n| n + u64::from(last.mnemonic() == Mnemonic::Ja)),
+                _ => None,
+            };
+            let Some(needed) = needed.filter(|&n| n <= 512) else { continue };
+            if (0..needed as u32).all(|k| table.contains(&code.img.u32(i.memory_displacement32() + 4 * k))) {
+                proven.insert(jmp);
+            }
+        }
+        proven
     }
 
     fn decode(&mut self, code: &mut Code) {
