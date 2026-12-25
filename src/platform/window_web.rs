@@ -103,6 +103,25 @@ pub fn pump(wait: Duration) {
     }
 }
 
+/// Give the page a turn when it has had none for a while: its sound asks for more only when the
+/// game's threads pause, and loading a mission calls into the platform for seconds on end.
+pub fn breathe() {
+    if page_waits() {
+        thread::yield_now();
+        yielded();
+    }
+}
+
+/// The page has had no turn for a while.
+pub fn page_waits() -> bool {
+    YIELDED.get().is_none_or(|t| t.elapsed() >= Duration::from_millis(8))
+}
+
+/// The page has just had a turn.
+pub fn yielded() {
+    YIELDED.set(Some(Instant::now()));
+}
+
 /// The browser has shown the picture (`request_frame`).
 pub fn frame_shown() {
     *AWAITING.lock().unwrap_or_else(|e| e.into_inner()) = false;

@@ -15,7 +15,6 @@ serde_json = "1"
 # reference emulator for the differential test only (GPL-2.0: never linked into the game)
 unicorn-engine = { version = "2.1.5", default-features = false, features = ["arch_x86"], optional = true }
 winit = "0.30"
-cpal = "0.18.2"
 glow = "0.18.0"
 raw-window-handle = "0.6"
 gilrs = "0.11.2"
@@ -47,6 +46,8 @@ required-features = ["translate"]
 # what compiles the EXE and opens a desktop window: not in the browser, which runs code the
 # translator wrote and draws on a canvas
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# sound (the browser's is the page's own, `wasm/web/page.js`)
+cpal = "0.18.2"
 cranelift-jit = "0.137"
 cranelift-module = "0.137"
 cranelift-native = "0.137"
@@ -59,8 +60,6 @@ wasm-bindgen = "=0.2.129"
 js-sys = "0.3"
 web-sys = { version = "0.3", features = ["console", "HtmlCanvasElement", "WebGl2RenderingContext"] }
 web-time = "1"
-# (with it, cpal has the Web Audio output)
-cpal = { version = "0.18.2", features = ["wasm-bindgen"] }
 
 [target.'cfg(windows)'.dependencies]
 hidapi = { version = "2.6.7", default-features = false, features = ["windows-native"] }

@@ -887,7 +887,9 @@ stacks (JSPI, `wasm/web/sched.js`) and files fetched as opened (`wasm/tools/serv
 its dialogs work in Chrome with mouse and keyboard (`wasm/test/menu.mjs`). `tests/web_rules.rs` keeps the
 platform layer asking `host` for clocks, threads and files. Missions render (depth buffer alone, no depth
 attachment) at the screen's frame rate (`fps::matching`, the page measures it; pictures in between, as
-natively), with sound (cpal's Web Audio, from the first click or key).
+natively), with sound (the page's Web Audio, `page.js`, from the first click or key). The game's threads
+give the page a turn every 8 ms of loading (`window_web::breathe`, loop countdown 10,000), so sound keeps
+coming while a mission loads.
 
 Open:
 - [ ] A measured play (`FCOP_MEASURE=1`): the real call depth and the heap's top.

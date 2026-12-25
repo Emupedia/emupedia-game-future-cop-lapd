@@ -61,6 +61,12 @@ pub fn resume_audio() {
     fcop::platform::dsound::resume_output();
 }
 
+/// The next `frames` of the game's sound, left and right in turn (`page.js` plays them).
+#[wasm_bindgen]
+pub fn mix_audio(frames: u32) -> Vec<f32> {
+    fcop::platform::dsound::mix_for_page(frames as usize)
+}
+
 #[wasm_bindgen]
 pub fn input_move(x: i32, y: i32) {
     window::input_move(x, y);

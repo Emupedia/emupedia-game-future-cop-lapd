@@ -230,7 +230,7 @@ pub static POLL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::ne
 #[unsafe(export_name = "rt_countdown")]
 pub static COUNTDOWN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(LOOPS_PER_YIELD);
 #[cfg(target_arch = "wasm32")]
-pub const LOOPS_PER_YIELD: u32 = 200_000;
+pub const LOOPS_PER_YIELD: u32 = 10_000;
 
 /// `FCOP_COUNT=<file>`: every function entry counts its calls here (index: address - the
 /// code's start); the platform layer writes them to the file every second.

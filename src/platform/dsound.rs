@@ -1,4 +1,5 @@
-//! Sound: DirectSound buffers and PlaySoundA, mixed into one output stream (cpal).
+//! Sound: DirectSound buffers and PlaySoundA, mixed into one output stream (cpal; in the
+//! browser the page's, `page` below).
 //!
 //! Sample data stays in guest memory (the game writes it through `Lock`); the mixer reads it
 //! from the audio thread. Play positions advance in real time with the output, so the music,
@@ -368,6 +369,7 @@ impl Mixer {
 }
 
 /// Open the audio device and mix into it; without one, advance the positions in real time.
+#[cfg(not(target_arch = "wasm32"))]
 fn start_output() {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     fn open<T: cpal::SizedSample + cpal::FromSample<f32>>(dev: &cpal::Device, cfg: cpal::StreamConfig) -> Option<cpal::Stream> {
@@ -379,8 +381,6 @@ fn start_output() {
                 move |out: &mut [T], _: &cpal::OutputCallbackInfo| {
                     buf.resize(out.len() / ch, [0.0; 2]);
                     MIX.lock().unwrap_or_else(|e| e.into_inner()).mix(&mut buf);
-                    #[cfg(target_arch = "wasm32")]
-                    page::heard(&buf);
                     for (frame, s) in out.chunks_mut(ch).zip(&buf) {
                         for (k, o) in frame.iter_mut().enumerate() {
                             let v = if k < 2 { s[k] } else { 0.0 };
@@ -414,20 +414,40 @@ fn start_output() {
     });
     match stream {
         // the stream plays as long as it exists: for the whole run
-        #[cfg(not(target_arch = "wasm32"))]
         Some(s) => std::mem::forget(s),
-        #[cfg(target_arch = "wasm32")]
-        Some(s) => {
-            page::STREAM.set(Some(s));
-            // until the page lets sound out
-            advance_silently();
-        }
         None => {
             log!("warn: no audio output: sound runs silently");
             MIX.lock().unwrap_or_else(|e| e.into_inner()).out_rate = 44100;
             advance_silently();
         }
     }
+}
+
+/// In the browser the page plays the sound (`wasm/web/page.js`) and asks for the mixer's output
+/// a buffer at a time (`mix_for_page`). Not cpal's Web Audio output: a page too busy to give a
+/// buffer in time (loading a mission) left its schedule behind the clock, and every buffer after
+/// played over the one before until it caught up.
+#[cfg(target_arch = "wasm32")]
+fn start_output() {
+    let rate = match page::open() {
+        0 => {
+            log!("warn: no audio output: sound runs silently");
+            44100
+        }
+        rate => rate,
+    };
+    MIX.lock().unwrap_or_else(|e| e.into_inner()).out_rate = rate;
+    // until the page lets sound out
+    advance_silently();
+}
+
+/// The page's next buffer of sound: the mixer's next `frames`, left and right in turn.
+#[cfg(target_arch = "wasm32")]
+pub fn mix_for_page(frames: usize) -> Vec<f32> {
+    let mut buf = vec![[0.0f32; 2]; frames];
+    MIX.lock().unwrap_or_else(|e| e.into_inner()).mix(&mut buf);
+    page::heard(&buf);
+    buf.iter().flatten().map(|s| s.clamp(-1.0, 1.0)).collect()
 }
 
 /// Without sound coming out (no device; in the browser also before the first click), the play
@@ -446,19 +466,30 @@ fn advance_silently() {
     });
 }
 
-/// The browser lets sound out only after the player has clicked or pressed a key: the stream is
-/// kept, and the page asks for it to start then.
+/// The page's side of the output (`wasm/web/page.js`), and what it has asked for. The browser
+/// lets sound out only after the player has clicked or pressed a key.
 #[cfg(target_arch = "wasm32")]
 mod page {
     use crate::host::time::Instant;
-    use std::cell::RefCell;
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::time::Duration;
 
-    thread_local! {
-        pub static STREAM: RefCell<Option<cpal::Stream>> = const { RefCell::new(None) };
+    #[link(wasm_import_module = "./page.js")]
+    unsafe extern "C" {
+        fn audio_open() -> u32;
+        fn audio_resume();
     }
+
+    /// The output's samples a second, 0 without one.
+    pub fn open() -> u32 {
+        unsafe { audio_open() }
+    }
+
+    pub fn resume() {
+        unsafe { audio_resume() }
+    }
+
     /// when the output last asked for sound
     static LAST: Mutex<Option<Instant>> = Mutex::new(None);
     pub static CALLBACKS: AtomicU32 = AtomicU32::new(0);
@@ -480,12 +511,7 @@ mod page {
 /// The player clicked or pressed a key: the browser lets sound out from here on.
 #[cfg(target_arch = "wasm32")]
 pub fn resume_output() {
-    use cpal::traits::StreamTrait;
-    page::STREAM.with_borrow(|s| {
-        if let Some(Err(e)) = s.as_ref().map(|s| s.play()) {
-            log!("warn: audio: {e}");
-        }
-    });
+    page::resume();
 }
 
 /// For the browser's checks: how often the output asked for sound.

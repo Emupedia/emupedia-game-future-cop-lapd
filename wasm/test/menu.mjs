@@ -90,8 +90,28 @@ try {
 	// drawn first, hid nothing)
 	await page.resize(1280, 960);
 	await page.sleep(500);
+	// (noted while the mission loads: the sound's buffers, and how long the page was busy)
+	await page.evaluate(`(() => {
+		window.scheduled = [];
+		window.busy = 0;
+		const start = AudioBufferSourceNode.prototype.start;
+		AudioBufferSourceNode.prototype.start = function (when) {
+			window.scheduled.push([when, this.context.currentTime]);
+			return start.call(this, when);
+		};
+		new PerformanceObserver((list) => { for (const e of list.getEntries()) window.busy += e.duration; }).observe({ entryTypes: ['longtask'] });
+	})()`);
 	await page.click(484, 303);
 	await page.until('fcop.depth()', 60_000);
+	await part('sound while the mission loads', async () => {
+		await page.sleep(8000);
+		const { scheduled, busy } = await page.evaluate('({ scheduled: window.scheduled, busy: window.busy })');
+		assert(scheduled.length > 100, `the output goes on (${scheduled.length} buffers)`);
+		// a buffer due before it was given plays at once, over the one before: stutter
+		const late = scheduled.filter(([when, now]) => when < now - 0.001).length;
+		assert.equal(late, 0, `${late} buffers given too late`);
+		assert(busy < 2000, `the page gets its turns (${busy.toFixed(0)} ms in blocks of over 50 ms)`);
+	});
 	await part('sound in the mission', async () => {
 		// the gun, fired for a few seconds, is heard
 		await page.sleep(5000);

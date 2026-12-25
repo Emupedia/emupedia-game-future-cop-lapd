@@ -488,12 +488,21 @@ pub(crate) fn turn_give() {
 
 /// At a loop head with another thread waiting: let it run first.
 pub(crate) fn turn_yield() {
+    // (in the browser a loop's countdown brings it here often: with no thread waiting for the
+    // turn only the page wants one, and not every time)
+    #[cfg(target_arch = "wasm32")]
+    if rt::POLL.load(Ordering::Relaxed) == 0 && !window::page_waits() {
+        return;
+    }
     if HELD.get() {
         turn_give();
         // (in the browser another thread runs only when this one pauses, and so does the page:
         // without this a thread spinning on a flag stopped both)
         #[cfg(target_arch = "wasm32")]
-        crate::host::thread::yield_now();
+        {
+            crate::host::thread::yield_now();
+            window::yielded();
+        }
         turn_take();
     }
 }
@@ -615,6 +624,8 @@ fn on_event(c: &mut Cpu, e: Event) {
             turn_give();
             let r = f(c);
             let t1 = prof().then(crate::host::time::Instant::now);
+            #[cfg(target_arch = "wasm32")]
+            window::breathe();
             turn_take();
             if let (Some(t0), Some(t1)) = (t0, t1) {
                 prof_add(k, t1 - t0, t1.elapsed());
