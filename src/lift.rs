@@ -1137,11 +1137,20 @@ impl<'a, 'f> Lifter<'a, 'f> {
     }
 
     /// Discovery proved the table of the jump at `ip` complete, and the game rewrites neither the
-    /// table's address (in the jump) nor the range check the proof relies on (the two
-    /// instructions before it).
+    /// table's address (in the jump), nor the range check the proof relies on (the instructions
+    /// from it to the jump), nor a byte map the check goes through.
     fn proven_table(&self, ip: u32) -> bool {
-        let check_rewritten = self.f.ins.range(..ip).rev().take(2).any(|a| self.smc.imm.contains_key(a) || self.smc.variants.contains_key(a));
-        self.f.proven.contains(&ip) && !self.smc.disp.contains_key(&ip) && !check_rewritten
+        if !self.f.proven.contains(&ip) || self.smc.disp.contains_key(&ip) {
+            return false;
+        }
+        let rewritten = |a: &u32| self.smc.imm.contains_key(a) || self.smc.disp.contains_key(a) || self.smc.variants.contains_key(a);
+        if self.f.ins.range(self.f.checks[&ip]..ip).any(rewritten) {
+            return false;
+        }
+        self.f.maps.get(&ip).is_none_or(|&(map, length)| {
+            let within = |a: u32| (map..map + length).contains(&a);
+            !self.smc.imm.values().chain(self.smc.disp.values()).any(|f| within(f.at)) && !self.smc.variants.keys().any(|&a| within(a))
+        })
     }
 
     /// next + the rewritten offset of a jump or call

@@ -3,7 +3,7 @@
 //! code jumps or calls into the middle of, and for code addresses stored in data.
 
 use crate::image::Image;
-use iced_x86::{Decoder, DecoderOptions, FlowControl, Instruction, Mnemonic, OpKind, Register};
+use iced_x86::{Decoder, DecoderOptions, FlowControl, Instruction, InstructionInfoFactory, MemorySize, Mnemonic, OpAccess, OpKind, Register};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 pub const TEXT_START: u32 = 0x401000;
@@ -12,6 +12,13 @@ pub const TEXT_END: u32 = 0x483B00;
 
 pub fn is_code(a: u32) -> bool {
     (TEXT_START..TEXT_END).contains(&a)
+}
+
+/// Whether `p` writes any part of the register `r`.
+fn writes(info: &mut InstructionInfoFactory, p: &Instruction, r: Register) -> bool {
+    info.info(p).used_registers().iter().any(|u| {
+        u.register().full_register32() == r.full_register32() && matches!(u.access(), OpAccess::Write | OpAccess::CondWrite | OpAccess::ReadWrite | OpAccess::ReadCondWrite)
+    })
 }
 
 /// Decoding depends only on the address, so every instruction is decoded once.
@@ -50,6 +57,10 @@ pub struct Func {
     pub tables: HashMap<u32, Vec<u32>>,
     /// jump instructions whose table holds every index their range check lets through
     pub proven: HashSet<u32>,
+    /// for each of them, where that check begins: the proof relies on the code from there on
+    pub checks: HashMap<u32, u32>,
+    /// for those that go through a byte map: its address and length
+    pub maps: HashMap<u32, (u32, u32)>,
     pub targets: HashSet<u32>,
     pub calls: HashSet<u32>,
 }
@@ -68,46 +79,121 @@ impl Func {
             ins: BTreeSet::new(),
             tables: HashMap::new(),
             proven: HashSet::new(),
+            checks: HashMap::new(),
+            maps: HashMap::new(),
             targets: HashSet::new(),
             calls: HashSet::new(),
         };
         f.decode(code);
-        f.proven = f.prove_tables(code);
+        f.prove_tables(code);
         f
     }
 
-    /// The jump tables whose range check just before the jump allows no more indices than the
-    /// table has: `cmp index, N; ja` (or `jae`), or `and index, mask`. Only when nothing jumps
-    /// or enters between the check and the jump.
-    fn prove_tables(&self, code: &mut Code) -> HashSet<u32> {
-        // the instruction that runs on into `at`
-        let before = |code: &mut Code, at: u32| {
-            let &a = self.ins.range(..at).next_back()?;
-            code.at(a).filter(|p| a + p.len() as u32 == at)
-        };
-        let entered = |a: u32| a == self.entry || self.targets.contains(&a);
-        let mut proven = HashSet::new();
+    /// The jump tables that hold every index their range check lets through: `cmp index, N; ja`
+    /// (or `jae`), or `and index, mask`, before the jump. A two-step switch takes the case's
+    /// number from a byte map: the check is then on the map's index, followed by
+    /// `xor r, r; mov r8, [j+map]` (or `movzx r, byte ptr [j+map]`) and `jmp [r*4+table]`.
+    /// Between these only instructions that leave the index alone (between `cmp` and `ja` the
+    /// flags too), and nothing jumps or enters between the check and the jump.
+    fn prove_tables(&mut self, code: &mut Code) {
+        let mut info = InstructionInfoFactory::new();
         for (&jmp, table) in &self.tables {
             let Some(i) = code.at(jmp) else { continue };
-            let Some(last) = before(code, jmp).filter(|_| !entered(jmp)) else { continue };
-            let immediate = |p: &Instruction| {
-                let on_index = p.op0_kind() == OpKind::Register && p.op0_register() == i.memory_index();
-                (on_index && matches!(p.op1_kind(), OpKind::Immediate8to32 | OpKind::Immediate32)).then(|| u64::from(p.immediate(1) as u32))
+            let index = i.memory_index();
+            let check = match self.back_to(code, &mut info, jmp, index) {
+                Some(load) if matches!(load.mnemonic(), Mnemonic::Mov | Mnemonic::Movzx) => self.through_map(code, &mut info, &load, index),
+                _ => self.bounded(code, &mut info, jmp, index).map(|(needed, from)| (needed, from, None)),
             };
-            let needed = match last.mnemonic() {
-                Mnemonic::And => immediate(&last).map(|mask| mask + 1),
-                Mnemonic::Ja | Mnemonic::Jae if !entered(last.ip32()) => before(code, last.ip32())
-                    .filter(|c| c.mnemonic() == Mnemonic::Cmp)
-                    .and_then(|c| immediate(&c))
-                    .map(|n| n + u64::from(last.mnemonic() == Mnemonic::Ja)),
-                _ => None,
-            };
-            let Some(needed) = needed.filter(|&n| n <= 512) else { continue };
+            let Some((needed, from, map)) = check.filter(|c| c.0 <= 512) else { continue };
             if (0..needed as u32).all(|k| table.contains(&code.img.u32(i.memory_displacement32() + 4 * k))) {
-                proven.insert(jmp);
+                self.proven.insert(jmp);
+                self.checks.insert(jmp, from);
+                if let Some(map) = map {
+                    self.maps.insert(jmp, map);
+                }
             }
         }
-        proven
+    }
+
+    /// The instruction that runs on into `at`, unless something jumps or enters at `at`.
+    fn before(&self, code: &mut Code, at: u32) -> Option<Instruction> {
+        if at == self.entry || self.targets.contains(&at) {
+            return None;
+        }
+        let &a = self.ins.range(..at).next_back()?;
+        code.at(a).filter(|p| a + p.len() as u32 == at)
+    }
+
+    /// Back from `at` to the first instruction that is a range check's branch or writes `r`,
+    /// over instructions that run on into the next.
+    fn back_to(&self, code: &mut Code, info: &mut InstructionInfoFactory, at: u32, r: Register) -> Option<Instruction> {
+        let mut at = at;
+        for _ in 0..8 {
+            let p = self.before(code, at)?;
+            if matches!(p.mnemonic(), Mnemonic::Ja | Mnemonic::Jae) || writes(info, &p, r) {
+                return Some(p);
+            }
+            if p.flow_control() != FlowControl::Next {
+                return None;
+            }
+            at = p.ip32();
+        }
+        None
+    }
+
+    /// How many values of `r` the range check before `at` lets through, and where it begins.
+    fn bounded(&self, code: &mut Code, info: &mut InstructionInfoFactory, at: u32, r: Register) -> Option<(u64, u32)> {
+        let immediate = |p: &Instruction| {
+            let on_r = p.op0_kind() == OpKind::Register && p.op0_register() == r;
+            (on_r && matches!(p.op1_kind(), OpKind::Immediate8to32 | OpKind::Immediate32)).then(|| u64::from(p.immediate(1) as u32))
+        };
+        let last = self.back_to(code, info, at, r)?;
+        match last.mnemonic() {
+            Mnemonic::And => immediate(&last).map(|mask| (mask + 1, last.ip32())),
+            Mnemonic::Ja | Mnemonic::Jae => {
+                // the flags the branch tests are the `cmp`'s: nothing between sets them
+                let mut at = last.ip32();
+                for _ in 0..8 {
+                    let p = self.before(code, at)?;
+                    if p.mnemonic() == Mnemonic::Cmp {
+                        return immediate(&p).map(|n| (n + u64::from(last.mnemonic() == Mnemonic::Ja), p.ip32()));
+                    }
+                    if p.flow_control() != FlowControl::Next || p.rflags_modified() != 0 || writes(info, &p, r) {
+                        return None;
+                    }
+                    at = p.ip32();
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// For a jump through `r` whose case number `load` takes from a byte map: how many entries
+    /// the table needs, where the check on the map's index begins, and the map (address, length).
+    fn through_map(&self, code: &mut Code, info: &mut InstructionInfoFactory, load: &Instruction, r: Register) -> Option<(u64, u32, Option<(u32, u32)>)> {
+        let j = load.memory_base();
+        let byte = load.op1_kind() == OpKind::Memory && load.memory_size() == MemorySize::UInt8;
+        if !byte || load.memory_index() != Register::None || j == Register::None || j.full_register32() == r {
+            return None;
+        }
+        // the whole of `r` is the byte: zero-extended, or written into a cleared register
+        match load.mnemonic() {
+            Mnemonic::Movzx if load.op0_register() == r => {}
+            Mnemonic::Mov if matches!(load.op0_register(), Register::AL | Register::CL | Register::DL | Register::BL) && load.op0_register().full_register32() == r => {
+                let clear = self.back_to(code, info, load.ip32(), r)?;
+                let zeroes = matches!(clear.mnemonic(), Mnemonic::Xor | Mnemonic::Sub) && clear.op1_kind() == OpKind::Register;
+                if !zeroes || clear.op0_register() != r || clear.op1_register() != r {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+        let (values, from) = self.bounded(code, info, load.ip32(), j)?;
+        let map = load.memory_displacement32();
+        let bytes = code.img.read(map, usize::try_from(values).ok().filter(|&n| (1..=512).contains(&n))?)?;
+        let needed = u64::from(*bytes.iter().max()?) + 1;
+        Some((needed, from, Some((map, bytes.len() as u32))))
     }
 
     fn decode(&mut self, code: &mut Code) {

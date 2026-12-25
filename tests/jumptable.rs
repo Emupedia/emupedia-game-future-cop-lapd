@@ -7,8 +7,8 @@ use common::*;
 use fcop::discover::{Code, Program};
 use fcop::image::{Image, Section};
 use fcop::rt::EAX;
-use iced_x86::IcedError;
-use iced_x86::code_asm::CodeAssembler;
+use iced_x86::code_asm::*;
+use iced_x86::{Decoder, DecoderOptions, FlowControl, IcedError};
 
 /// `switch (arg) { 0 => 10, 1 => 20, 2 => 30, _ => 99 }` at 0x401000, the `jmp` at 0x401009.
 #[rustfmt::skip]
@@ -85,4 +85,94 @@ fn the_switch_still_switches() {
     for (n, want) in [(0, 10), (1, 20), (2, 30), (3, 99), (u32::MAX, 99)] {
         assert_eq!(g.call(0, &[n]).r[EAX], want);
     }
+}
+
+const TABLE: u32 = TEXT + 0x80;
+const MAP: u32 = TEXT + 0xc0;
+
+/// `mov eax,[esp+4]`, the range check `check` lays out, `jmp [index*4+TABLE]`, three cases and
+/// a default; the cases' table at TABLE and `map` at MAP. Returns the bytes and where the `jmp` is.
+fn checked_switch(index: AsmRegister32, map: &[u8], check: impl Fn(&mut CodeAssembler, CodeLabel) -> Result<(), IcedError>) -> (Vec<u8>, u32) {
+    let mut a = CodeAssembler::new(32).unwrap();
+    let default = &mut a.create_label();
+    a.mov(eax, dword_ptr(esp + 4)).unwrap();
+    check(&mut a, *default).unwrap();
+    a.jmp(dword_ptr(index * 4 + TABLE as i32)).unwrap();
+    for case in 1..=3 {
+        a.mov(eax, 10 * case).unwrap();
+        a.ret().unwrap();
+    }
+    a.set_label(default).unwrap();
+    a.mov(eax, 99).unwrap();
+    a.ret().unwrap();
+    let mut bytes = a.assemble(TEXT as u64).unwrap();
+    let jmp = Decoder::with_ip(32, &bytes, TEXT as u64, DecoderOptions::NONE).into_iter().find(|i| i.flow_control() == FlowControl::IndirectBranch).expect("the jmp");
+    bytes.resize((TABLE - TEXT) as usize, 0xcc);
+    // each case is `mov eax,n` (5 bytes) and `ret`
+    for case in 0..3 {
+        bytes.extend((jmp.next_ip32() + 6 * case).to_le_bytes());
+    }
+    bytes.resize((MAP - TEXT) as usize, 0);
+    bytes.extend_from_slice(map);
+    bytes.resize(bytes.len() + 16, 0);
+    (bytes, jmp.ip32())
+}
+
+/// Whether discovery proves the switch's table, which it must find in any case.
+fn proves(index: AsmRegister32, map: &[u8], check: impl Fn(&mut CodeAssembler, CodeLabel) -> Result<(), IcedError>) -> bool {
+    let (bytes, jmp) = checked_switch(index, map, check);
+    let p = program(&bytes);
+    assert!(p.fns[&TEXT].tables.contains_key(&jmp), "the table must be found");
+    p.fns[&TEXT].proven.contains(&jmp)
+}
+
+/// `cmp eax,2`, `between`, `ja default`.
+fn check_with(between: impl Fn(&mut CodeAssembler) -> Result<(), IcedError>) -> impl Fn(&mut CodeAssembler, CodeLabel) -> Result<(), IcedError> {
+    move |a, default| {
+        a.cmp(eax, 2)?;
+        between(a)?;
+        a.ja(default)
+    }
+}
+
+#[test]
+fn a_check_with_moves_in_between_is_proven() {
+    assert!(proves(eax, &[], check_with(|a| a.mov(ecx, dword_ptr(esp + 8)))));
+}
+
+#[test]
+fn flags_set_in_between_are_not_proven() {
+    assert!(!proves(eax, &[], check_with(|a| a.add(ecx, 1))));
+}
+
+#[test]
+fn an_index_rewritten_in_between_is_not_proven() {
+    assert!(!proves(eax, &[], check_with(|a| a.mov(eax, ecx))));
+}
+
+/// `cmp eax,3`, `ja default`, and the case's number from the byte map into edx.
+fn byte_map(clear: bool) -> impl Fn(&mut CodeAssembler, CodeLabel) -> Result<(), IcedError> {
+    move |a, default| {
+        a.cmp(eax, 3)?;
+        a.ja(default)?;
+        if clear {
+            a.xor(edx, edx)?;
+        }
+        a.mov(dl, byte_ptr(eax + MAP as i32))
+    }
+}
+
+#[test]
+fn a_byte_map_switch_is_proven() {
+    assert!(proves(edx, &[0, 1, 1, 2], byte_map(true)));
+}
+
+#[test]
+fn a_byte_map_past_the_table_is_not_proven() {
+    assert!(!proves(edx, &[0, 1, 1, 3], byte_map(true)));
+}
+
+#[test]
+fn a_byte_map_without_a_cleared_register_is_not_proven() {
+    assert!(!proves(edx, &[0, 1, 1, 2], byte_map(false)));
 }

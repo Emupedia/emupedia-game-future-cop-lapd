@@ -889,6 +889,10 @@ platform layer asking `host` for clocks, threads and files.
 
 Open:
 - [ ] A measured play (`FCOP_MEASURE=1`): the real call depth and the heap's top.
+- Browser memory: V8's optimising compiler needs memory in proportion to a function's size. With 38
+      functions that could not nest and 23,486 locals in the largest, the page peaked at 5.9 GB entering the
+      first mission and crashed in play; with the jump tables proven (15 left, 11,645 locals) the peak is
+      1.5 GB. Watch it when the translator changes; one local per value is what is left to cut.
 - [ ] Plan 3: a mission with Glide on WebGL2. No depth attachment or depth buffer in the browser yet
       (`glide::gbuffer`); the frame rate decides whether to go on.
       - Guest memory layout: a low or null guest access succeeds in linear memory (native faults).
