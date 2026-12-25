@@ -50,6 +50,8 @@ impl Guest {
     /// As `from_image`, the translated module's guest at `guest_base` of its linear memory
     /// (0: the guest's own memory).
     pub fn from_image_at(img: Image, ranges: Vec<(u32, u32, String)>, guest_base: u32) -> Guest {
+        #[cfg(not(feature = "translate"))]
+        let _ = guest_base;
         let n = img.data.len() as u32;
         let mut code = Code::new(&img);
         let prog = Program::build(&mut code, &ranges);
