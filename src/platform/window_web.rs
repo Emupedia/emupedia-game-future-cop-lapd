@@ -71,7 +71,7 @@ fn draw(w: &mut Window) {
     if width == 0 || height == 0 {
         return;
     }
-    gl.draw(width, height, false, false);
+    gl.draw(width, height, false, super::stats::on());
     *AWAITING.lock().unwrap_or_else(|e| e.into_inner()) = true;
 }
 
@@ -135,6 +135,7 @@ pub fn next_input() -> Option<Input> {
 pub fn present(pixels: &[u32], w: u32, h: u32) {
     with_window(|window| {
         if let Some(gl) = &mut window.gl {
+            super::stats::picture();
             gl.frame(pixels, w, h);
             draw(window);
             FRAMES.set(FRAMES.get() + 1);

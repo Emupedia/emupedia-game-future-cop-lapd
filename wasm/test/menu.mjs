@@ -81,6 +81,29 @@ try {
 		}
 	});
 
+	await part('Show FPS', async () => {
+		// the box in Preferences puts the frame rate display in the window's top left corner
+		await page.click(...PREFERENCES);
+		await page.until('fcop.dialog()', 10_000);
+		await page.click(410, 67);
+		await page.sleep(500);
+		await page.click(160, 428); // "Ok"
+		await page.until('!fcop.dialog()', 10_000);
+		await page.sleep(1500);
+		const white = await page.evaluate(`(async () => {
+			const img = new Image();
+			img.src = 'data:image/png;base64,${await page.screenshot()}';
+			await img.decode();
+			const g = new OffscreenCanvas(img.width, img.height).getContext('2d');
+			g.drawImage(img, 0, 0);
+			const d = g.getImageData(8, 8, 240, 44).data;
+			let n = 0;
+			for (let i = 0; i < d.length; i += 4) if (d[i] > 240 && d[i + 1] > 240 && d[i + 2] > 240) n++;
+			return n;
+		})()`);
+		assert(white > 100, `its white text is there (${white} white pixels in the corner)`);
+	});
+
 	// out of sight and back, it goes on
 	await page.minimize();
 	await page.sleep(1500);
