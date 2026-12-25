@@ -29,18 +29,8 @@ pub struct Guest {
 impl Guest {
     /// Recompile the snippets; snippet k is called with `call(k, ...)`.
     pub fn new(snippets: &[(&str, Snippet)]) -> Guest {
-        let mut data = Vec::new();
-        let mut ranges = Vec::new();
-        for &(name, f) in snippets {
-            let at = TEXT + data.len() as u32;
-            let mut a = CodeAssembler::new(32).unwrap();
-            f(&mut a).unwrap();
-            data.extend(a.assemble(at as u64).unwrap());
-            ranges.push((at, TEXT + data.len() as u32, name.to_string()));
-            data.resize(data.len().next_multiple_of(16), 0xcc);
-        }
-        let n = data.len() as u32;
-        let img = Image { data, base: 0x400000, entry: TEXT, sections: vec![Section { name: ".text".into(), va: TEXT, vsize: n, raw: 0, rsize: n }] };
+        let (img, ranges) = assemble(snippets);
+        let n = img.data.len() as u32;
         let mut code = Code::new(&img);
         let prog = Program::build(&mut code, &ranges);
         // code that writes its own fields is recompiled like the game's renderer
@@ -71,6 +61,33 @@ impl Guest {
     }
 }
 
+
+/// The snippets as a program's image at 0x401000, and each one's range.
+pub fn assemble(snippets: &[(&str, Snippet)]) -> (Image, Vec<(u32, u32, String)>) {
+    let mut data = Vec::new();
+    let mut ranges = Vec::new();
+    for &(name, f) in snippets {
+        let at = TEXT + data.len() as u32;
+        let mut a = CodeAssembler::new(32).unwrap();
+        f(&mut a).unwrap();
+        data.extend(a.assemble(at as u64).unwrap());
+        ranges.push((at, TEXT + data.len() as u32, name.to_string()));
+        data.resize(data.len().next_multiple_of(16), 0xcc);
+    }
+    let n = data.len() as u32;
+    let img = Image { data, base: 0x400000, entry: TEXT, sections: vec![Section { name: ".text".into(), va: TEXT, vsize: n, raw: 0, rsize: n }] };
+    (img, ranges)
+}
+
+/// The snippets lifted for the translator (the browser's target).
+#[cfg(feature = "translate")]
+pub fn lifted(snippets: &[(&str, Snippet)]) -> fcop::translate::Lifted {
+    let (img, ranges) = assemble(snippets);
+    let mut code = Code::new(&img);
+    let prog = Program::build(&mut code, &ranges);
+    let smc = Smc::find(&prog, &mut code);
+    fcop::translate::lift_program(&prog, &smc, &mut code, &[], &Default::default())
+}
 
 pub fn dbl(x: f64) -> [u32; 2] {
     let b = x.to_bits();

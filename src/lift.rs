@@ -23,6 +23,15 @@ mod x87;
 /// displacement. Part of the compiled code's cache key.
 pub static FIXED_BASE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// Where the lifted code finds guest memory.
+#[derive(Clone, Copy, PartialEq)]
+pub enum GuestMemory {
+    /// the native build: at `Cpu::mem` (or `FIXED_BASE`) in the host's address space
+    Host,
+    /// the browser's (the `translate` tool): in linear memory from `base`; pointers 32 bits
+    Linear { base: u32 },
+}
+
 /// Host helpers and the guest function signature, imported into each function.
 pub struct Refs {
     pub lookup: FuncRef,
@@ -37,6 +46,9 @@ pub struct Refs {
     /// the address of `rt::POLL`, a symbol (not a constant: the code is cached, and the
     /// program's statics move from run to run)
     pub poll: GlobalValue,
+    /// `GuestMemory::Linear`: a word taken down at every loop head, the thread giving up its
+    /// turn at zero (in a tab nothing else runs while a loop spins, to set `poll`)
+    pub countdown: Option<GlobalValue>,
     pub guest_sig: SigRef,
 }
 
@@ -162,6 +174,7 @@ pub struct Lifter<'a, 'f> {
     /// x87 TOP (0..7)
     top: Variable,
     cfg: TargetFrontendConfig,
+    memory: GuestMemory,
     blocks: HashMap<u32, Block>,
     /// blocks that leave the function towards an address
     exits: HashMap<u32, Block>,
@@ -183,14 +196,18 @@ impl<'a, 'f> Lifter<'a, 'f> {
         refs: &'a Refs,
         get_fn: &'a mut dyn FnMut(&mut ir::Function, u32) -> FuncRef,
         cfg: TargetFrontendConfig,
+        memory: GuestMemory,
     ) -> Self {
         let entry = b.create_block();
         b.append_block_params_for_function_params(entry);
         b.switch_to_block(entry);
         let cpu = b.block_params(entry)[0];
-        let mem = match FIXED_BASE.load(std::sync::atomic::Ordering::Relaxed) {
-            0 => b.ins().load(I64, mf(), cpu, offset_of!(Cpu, mem) as i32),
-            base => b.ins().iconst(I64, base as i64),
+        let mem = match memory {
+            GuestMemory::Host => match FIXED_BASE.load(std::sync::atomic::Ordering::Relaxed) {
+                0 => b.ins().load(I64, mf(), cpu, offset_of!(Cpu, mem) as i32),
+                base => b.ins().iconst(I64, base as i64),
+            },
+            GuestMemory::Linear { base } => b.ins().iconst(I32, base as i64),
         };
         let r = std::array::from_fn(|_| b.declare_var(I32));
         let (cf, pf, zf, sf, of) = (b.declare_var(I8), b.declare_var(I8), b.declare_var(I8), b.declare_var(I8), b.declare_var(I8));
@@ -213,6 +230,7 @@ impl<'a, 'f> Lifter<'a, 'f> {
             of,
             top,
             cfg,
+            memory,
             blocks: HashMap::new(),
             exits: HashMap::new(),
             dyn_block: None,
@@ -283,7 +301,10 @@ impl<'a, 'f> Lifter<'a, 'f> {
 
     // ---- memory ----------------------------------------------------------------------------
     fn host(&mut self, a: Value) -> Value {
-        let a = self.b.ins().uextend(I64, a);
+        let a = match self.memory {
+            GuestMemory::Host => self.b.ins().uextend(I64, a),
+            GuestMemory::Linear { .. } => a,
+        };
         self.b.ins().iadd(self.mem, a)
     }
     fn load(&mut self, a: Value, size: u32) -> Value {
@@ -579,7 +600,7 @@ impl<'a, 'f> Lifter<'a, 'f> {
             self.blocks.insert(a, b);
         }
         let start = crate::discover::TEXT_START;
-        if crate::rt::count_file().is_some() && self.f.entry >= start && ((self.f.entry - start) as usize) < crate::rt::COUNTS.len() {
+        if self.memory == GuestMemory::Host && crate::rt::count_file().is_some() && self.f.entry >= start && ((self.f.entry - start) as usize) < crate::rt::COUNTS.len() {
             let ptr = self.cfg.pointer_type();
             let at = self.b.ins().iconst(ptr, &crate::rt::COUNTS[(self.f.entry - start) as usize] as *const _ as i64);
             let n = self.b.ins().load(I32, mf(), at, 0);
@@ -644,7 +665,16 @@ impl<'a, 'f> Lifter<'a, 'f> {
     fn poll(&mut self) {
         let ptr = self.cfg.pointer_type();
         let at = self.b.ins().symbol_value(ptr, self.refs.poll);
-        let v = self.b.ins().load(I32, mf(), at, 0);
+        let mut v = self.b.ins().load(I32, mf(), at, 0);
+        if let Some(countdown) = self.refs.countdown {
+            let at = self.b.ins().symbol_value(ptr, countdown);
+            let n = self.b.ins().load(I32, mf(), at, 0);
+            let n = self.b.ins().iadd_imm_s(n, -1);
+            self.b.ins().store(mf(), n, at, 0);
+            let due = self.b.ins().icmp_imm_u(IntCC::Equal, n, 0);
+            let due = self.b.ins().uextend(I32, due);
+            v = self.b.ins().bor(v, due);
+        }
         let (slow, on) = (self.b.create_block(), self.b.create_block());
         self.b.ins().brif(v, slow, &[], on, &[]);
         self.b.switch_to_block(slow);

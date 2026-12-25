@@ -45,7 +45,7 @@ impl Lifter<'_, '_> {
         let t = self.b.use_var(self.top);
         let t = if k == 0 { t } else { self.b.ins().iadd_imm_s(t, k as i64) };
         let t = self.b.ins().band_imm_u(t, 7);
-        let t = self.b.ins().uextend(I64, t);
+        let t = if self.cfg.pointer_type() == I64 { self.b.ins().uextend(I64, t) } else { t };
         let t = self.b.ins().ishl_imm_u(t, 3);
         self.b.ins().iadd(self.cpu, t)
     }

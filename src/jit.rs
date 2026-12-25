@@ -4,7 +4,7 @@
 //! relocations can be kept in a file (`compile_cached`), so later starts only link it.
 
 use crate::discover::{Code, Program};
-use crate::lift::{Lifter, Refs};
+use crate::lift::{GuestMemory, Lifter, Refs};
 use crate::rt::{self, Cpu, DISPATCH, Dispatch, Hook};
 use crate::smc::Smc;
 use cranelift_codegen::binemit::Reloc;
@@ -222,10 +222,11 @@ fn compile_inner(prog: &Program, smc: &Smc, code: &mut Code, hooks: &[(u32, Hook
                         fpu_round: module.declare_func_in_func(h_fpu_round, b.func),
                         yield_: module.declare_func_in_func(h_yield, b.func),
                         poll: module.declare_data_in_func(d_poll, b.func),
+                        countdown: None,
                         guest_sig: b.import_signature(guest_sig.clone()),
                     };
                     let mut get_fn = |func: &mut Function, a: u32| module.declare_func_in_func(ids[&a], func);
-                    Lifter::new(b, f, prog, smc, &refs, &mut get_fn, tcfg).lift(code)
+                    Lifter::new(b, f, prog, smc, &refs, &mut get_fn, tcfg, GuestMemory::Host).lift(code)
                 };
                 stats.instructions += f.ins.len();
                 if missing.is_empty() {

@@ -26,6 +26,7 @@ raw-window-handle = "0.6"
 gilrs = "0.11.2"
 sha2 = "0.11.1"
 png = "0.18"
+wasm-encoder = { version = "0.264", optional = true }
 
 # Preserve controller event ordering on Windows during rapid WGI hotplug.
 [patch.crates-io]
@@ -35,6 +36,8 @@ gilrs-core = { path = "vendor/gilrs-core" }
 difftest = ["dep:unicorn-engine"]
 # test-only cheats (`cheats.rs`), never in a release build: `cargo build --release --features cheats`
 cheats = []
+# the tool that writes the game's code as WebAssembly (`src/translate`, `src/bin/translate.rs`)
+translate = ["cranelift-codegen/pulley", "dep:wasm-encoder"]
 
 [[bin]]
 name = "difftest"
@@ -64,5 +67,7 @@ opt-level = 3
 embed-resource = "3"
 
 [dev-dependencies]
+# runs the written modules in the tests
+wasmi = "2.0"
 # assembling test snippets
 iced-x86 = { version = "1.21", default-features = false, features = ["std", "decoder", "intel", "instr_info", "code_asm"] }
