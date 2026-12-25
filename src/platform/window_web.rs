@@ -39,6 +39,7 @@ thread_local! {
     static FRAMES: Cell<u32> = const { Cell::new(0) };
     static YIELDED: Cell<Option<Instant>> = const { Cell::new(None) };
     static DISPLAY_HZ: Cell<f64> = const { Cell::new(0.0) };
+    static VIDEO_SHOWN: Cell<bool> = const { Cell::new(false) };
 }
 
 /// A picture was drawn that the browser has not shown yet.
@@ -171,8 +172,23 @@ pub fn set_overlay(overlay: Option<(Vec<u32>, u32, u32)>) {
     });
 }
 
-/// (no videos in the browser yet: `dshow` ends them at once)
-pub fn set_video(_frame: VideoFrame) {}
+/// A video's frame over the game's picture (`dshow`), or none.
+pub fn set_video(frame: VideoFrame) {
+    VIDEO_SHOWN.set(frame.is_some());
+    with_window(|window| {
+        if let Some(gl) = &mut window.gl {
+            gl.video(frame.as_ref().map(|(px, w, h)| (&px[..], *w, *h)));
+            draw(window);
+            FRAMES.set(FRAMES.get() + 1);
+        }
+    });
+}
+
+/// For test builds: a video is on the screen.
+#[cfg(feature = "web-test")]
+pub fn video_shown() -> bool {
+    VIDEO_SHOWN.get()
+}
 
 pub fn hide_cursor(hidden: bool) {
     unsafe { cursor(hidden as u32) };

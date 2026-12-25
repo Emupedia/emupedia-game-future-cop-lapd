@@ -231,16 +231,6 @@ fn type_info_count(c: &mut Cpu) -> u32 {
 // ---- IGraphBuilder ------------------------------------------------------------------------------
 
 fn render_file(c: &mut Cpu) -> u32 {
-    // the browser plays no videos yet: each ends at once, without fetching it
-    #[cfg(target_arch = "wasm32")]
-    {
-        let _ = c;
-        let mut g = graph();
-        let Some(g) = g.as_mut() else { return E_FAIL };
-        (g.skip, g.size, g.rect, g.movie) = (true, (640, 480), [0, 0, 640, 480], None);
-        return OK;
-    }
-    #[allow(unreachable_code)]
     let name = wide_str(arg(c, 1));
     let path = host_path(&name);
     let data = match crate::host::fs::read(&path) {

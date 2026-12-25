@@ -38,6 +38,11 @@ pub fn audio_peak() -> f32 {
 }
 
 #[wasm_bindgen]
+pub fn video_shown() -> bool {
+    platform::window::video_shown()
+}
+
+#[wasm_bindgen]
 pub fn animation_blends() -> u32 {
     platform::anim::blends()
 }

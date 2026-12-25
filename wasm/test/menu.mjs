@@ -25,6 +25,32 @@ const part = async (name, check) => {
 		failures.push(`${name}: ${error.message.split('\n').slice(0, 3).join(' ')}`);
 	}
 };
+// the page starts the game at the first click (so its movies are heard), and the game with its
+// movies
+const begin = async (p) => {
+	await p.until(`document.getElementById('status').textContent === 'Click to play'`, 90_000);
+	await p.click(320, 240);
+	await p.until('window.fcop?.video()', 90_000);
+};
+// Space ends a movie
+const skip = async (p) => {
+	if (await p.evaluate('fcop.video()')) await p.key('Space', 32, ' ');
+};
+// the movies before the menu: until none has played for a while
+const skipMovies = async (p) => {
+	for (let quiet = 0, end = Date.now() + 60_000; quiet < 6; await p.sleep(500)) {
+		assert(Date.now() < end, 'the movies end');
+		quiet = (await p.evaluate('fcop.video()')) ? 0 : quiet + 1;
+		await skip(p);
+	}
+};
+// START plays the mission's briefing: skipped, until the mission is up
+const intoMission = async (p) => {
+	for (const end = Date.now() + 90_000; !(await p.evaluate('fcop.depth()')); await p.sleep(500)) {
+		assert(Date.now() < end, 'the mission starts');
+		await skip(p);
+	}
+};
 // the Preferences button in the menu's 640x480 picture
 const PREFERENCES = [158, 244];
 try {
@@ -32,7 +58,20 @@ try {
 	const page = await browser.page({ before: 'window.__fetched = []; const plain = window.fetch; window.fetch = (u, ...a) => { __fetched.push(String(u)); return plain(u, ...a); };' });
 	await page.resize(1280, 960);
 	await page.open(url);
-	await page.until('window.fcop?.frames() > 0', 90_000);
+	await begin(page);
+	await part('the movies', async () => {
+		// the game opens with them: the picture moves and is heard, and Space goes on
+		await page.until('fcop.video()', 30_000);
+		await page.sleep(1500);
+		await page.evaluate('fcop.peak()'); // from here on
+		const one = await page.screenshot();
+		await page.sleep(1500);
+		assert(one !== (await page.screenshot()), 'the picture moves');
+		const loudest = await page.evaluate('fcop.peak()');
+		assert(loudest > 0.01, `it is heard (loudest sample ${loudest})`);
+		if (process.env.SHOT) await writeFile(process.env.SHOT.replace('.png', '-movie.png'), Buffer.from(await page.screenshot(), 'base64'));
+	});
+	await skipMovies(page);
 	// the first pictures are black: wait for one with the menu's detail (a black one packs small)
 	let shot = '';
 	for (const end = Date.now() + 90_000; shot.length <= 100_000 && Date.now() < end; ) {
@@ -125,7 +164,7 @@ try {
 		new PerformanceObserver((list) => { for (const e of list.getEntries()) window.busy += e.duration; }).observe({ entryTypes: ['longtask'] });
 	})()`);
 	await page.click(484, 303);
-	await page.until('fcop.depth()', 60_000);
+	await intoMission(page);
 	await part('sound while the mission loads', async () => {
 		await page.sleep(8000);
 		const { scheduled, busy } = await page.evaluate('({ scheduled: window.scheduled, busy: window.busy })');
@@ -161,7 +200,8 @@ try {
 		const walking = await browser.page();
 		await walking.resize(1280, 960);
 		await walking.open(url);
-		await walking.until('window.fcop?.frames() > 0', 90_000);
+		await begin(walking);
+		await skipMovies(walking);
 		await walking.sleep(12_000);
 		await walking.click(...PREFERENCES);
 		await walking.until('fcop.dialog()', 10_000);
@@ -172,7 +212,7 @@ try {
 		await walking.click(160, 428); // "Ok"
 		await walking.until('!fcop.dialog()', 10_000);
 		await walking.click(484, 303);
-		await walking.until('fcop.depth()', 60_000);
+		await intoMission(walking);
 		await walking.sleep(5000);
 		const count = () => walking.evaluate('[fcop.blends(), fcop.frames(), performance.now()]');
 		const walk = (type) => walking.evaluate(`window.dispatchEvent(new KeyboardEvent('${type}', { code: 'ArrowUp', key: 'ArrowUp' }))`);
@@ -190,12 +230,14 @@ try {
 		// Precinct Assault from a fresh page, the mouse moving while it loads
 		const assault = await browser.page();
 		await assault.open(url);
-		await assault.until('window.fcop?.frames() > 0', 90_000);
+		await begin(assault);
+		await skipMovies(assault);
 		await assault.sleep(12_000);
 		await assault.click(506, 47); // "map": Precinct Assault
 		await assault.sleep(1000);
 		await assault.click(484, 303);
 		for (let k = 0; k < 40; k++) {
+			await skip(assault);
 			await assault.mouseToFrame(100 + (k % 10) * 40, 200);
 			await assault.sleep(400);
 		}
@@ -208,7 +250,8 @@ try {
 		// Quit says the game has ended, and nothing more
 		const quitting = await browser.page();
 		await quitting.open(url);
-		await quitting.until('window.fcop?.frames() > 0', 90_000);
+		await begin(quitting);
+		await skipMovies(quitting);
 		await quitting.sleep(12_000);
 		await quitting.click(156, 304);
 		await quitting.until('fcop.dialog()', 10_000); // "Do you really want to quit?"
@@ -223,7 +266,8 @@ try {
 		// network play is not in the browser: its buttons must not break the page
 		const net = await browser.page();
 		await net.open(url);
-		await net.until('window.fcop?.frames() > 0', 90_000);
+		await begin(net);
+		await skipMovies(net);
 		await net.sleep(12_000);
 		for (const y of [161, 191]) {
 			await net.click(156, y);

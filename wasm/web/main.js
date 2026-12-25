@@ -20,6 +20,20 @@ function displayHz() {
 	});
 }
 
+/** The player's first click or key, let go of: from then on the browser lets sound out. */
+function pressed() {
+	return new Promise((done) => {
+		const on = (event) => {
+			if (event.key === 'Escape') return; // (the browser does not count it)
+			window.removeEventListener('click', on);
+			window.removeEventListener('keyup', on);
+			done();
+		};
+		window.addEventListener('click', on);
+		window.addEventListener('keyup', on);
+	});
+}
+
 async function play() {
 	const missing = [];
 	if (!('Suspending' in WebAssembly)) missing.push('pausable WebAssembly (JSPI)');
@@ -45,13 +59,18 @@ async function play() {
 		scheduler.stop();
 		say('The game has ended. Reload the page to play again.');
 	});
-	events(glue, scheduler);
 	// the screen's rate is the game's where the player chose none. It is measured before the game
 	// starts; a page out of sight shows no pictures, so then it comes when the page is seen
 	const measured = displayHz().then(glue.set_display_hz);
 	await Promise.race([measured, new Promise((done) => setTimeout(done, 1000))]);
 	// (for the checks: only test builds have these)
-	if (glue.frames) window.fcop = { frames: glue.frames, dialog: glue.dialog_open, depth: glue.depth_buffer, audio: glue.audio_callbacks, peak: glue.audio_peak, blends: glue.animation_blends };
+	if (glue.frames) window.fcop = { video: glue.video_shown, frames: glue.frames, dialog: glue.dialog_open, depth: glue.depth_buffer, audio: glue.audio_callbacks, peak: glue.audio_peak, blends: glue.animation_blends };
+	// the game opens with its movies, and the browser lets them be heard only after a click or
+	// a key: it starts then. (Listening for the game's input only after that keeps the click
+	// from skipping the first movie)
+	say('Click to play');
+	await pressed();
+	events(glue, scheduler);
 	say('');
 	await scheduler.run('start');
 }

@@ -902,8 +902,10 @@ Open:
       - Guest memory layout: a low or null guest access succeeds in linear memory (native faults).
       - Loops closed by indirect jumps or tail calls have no countdown: check none spins.
       - Host reads stay inside the guest (the test build asserts it): true on the menu, check in missions.
-- [ ] Later: menu music, videos, gamepads, keeping saves and settings, fullscreen, comparing real play, the
-      EmuShell page, publishing, effects.
+- [x] Videos in the browser (`dshow`, the same decoder, drawn by `window_web::set_video`); the page starts
+      the game at the first click or key, so they are heard.
+- [ ] Later: menu music, gamepads, keeping saves and settings, fullscreen, comparing real play, the EmuShell
+      page, publishing, effects.
 - Known: an x87 add or multiply of two NaNs may keep the other NaN's payload than the machine code.
 - Minor: the 50,000-locals check does not count the parameter; `translate`'s refusal prints the expected
   SHA-256 as if it were the file's and a failed run leaves older output; `heap_top` sits under `alloc`'s

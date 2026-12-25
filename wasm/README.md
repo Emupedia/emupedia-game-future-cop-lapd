@@ -11,9 +11,10 @@
 > **Not this port's AI work:** the game, and the native Rust port it is built on (future_rust_cop and its authors).
 
 The port is being built in steps; the design and the plans are in `../docs/superpowers/`. So far the game
-runs in the browser: the menu with mouse and keyboard, missions, and sound (from the first click or key
-on), with the data files fetched as the game opens them. Not yet: menu music, videos (each ends at once),
-gamepads, fullscreen, and keeping settings and saves between visits.
+runs in the browser: its movies (Space skips one), the menu with mouse and keyboard, missions, and sound,
+with the data files fetched as the game opens them. The page waits for a click or a key before it starts,
+as browsers let no sound out before one. Not yet: menu music, gamepads, fullscreen, and keeping settings and
+saves between visits.
 
 The frame rate starts at your screen's (the game's own 37.5 on screens slower than 60 Hz); Preferences has
 the other choices.
