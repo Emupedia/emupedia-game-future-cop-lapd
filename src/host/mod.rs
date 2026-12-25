@@ -96,5 +96,6 @@ pub mod sync {
 }
 
 pub mod sched;
+pub mod tree;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
