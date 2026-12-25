@@ -3,6 +3,11 @@
 
 #![allow(dead_code)]
 
+/// With the `translate` feature every `Guest::call` also runs the translated module, on the
+/// same guest memory, and both must end the same.
+#[cfg(feature = "translate")]
+pub mod translated;
+
 use fcop::discover::{Code, Program};
 use fcop::image::{Image, Section};
 use fcop::jit::{Compiled, compile};
@@ -24,25 +29,49 @@ pub struct Guest {
     pub mem: Memory,
     pub smc: Smc,
     addr: Vec<u32>,
+    /// length of the code
+    code: u32,
+    #[cfg(feature = "translate")]
+    module: std::cell::RefCell<translated::Runner>,
 }
 
 impl Guest {
     /// Recompile the snippets; snippet k is called with `call(k, ...)`.
     pub fn new(snippets: &[(&str, Snippet)]) -> Guest {
         let (img, ranges) = assemble(snippets);
+        Guest::from_image(img, ranges)
+    }
+
+    /// Recompile an image built by hand (the fuzz test's).
+    pub fn from_image(img: Image, ranges: Vec<(u32, u32, String)>) -> Guest {
         let n = img.data.len() as u32;
         let mut code = Code::new(&img);
         let prog = Program::build(&mut code, &ranges);
         // code that writes its own fields is recompiled like the game's renderer
         let smc = Smc::find(&prog, &mut code);
         let c = compile(&prog, &smc, &mut code, &[]);
-        assert_eq!(c.stats.complete, snippets.len(), "not supported: {:?}", c.stats.missing);
+        assert_eq!(c.stats.complete, ranges.len(), "not supported: {:?}", c.stats.missing);
         let mem = Memory::reserve();
+        // before anything is written: the engine clears the memory it is given
+        #[cfg(feature = "translate")]
+        let module = {
+            let opts = fcop::translate::Options { guest_base: 0, table_base: 0, ..Default::default() };
+            let t = fcop::translate::translate(&prog, &smc, &mut code, &[], &opts).unwrap_or_else(|e| panic!("translate: {e}"));
+            std::cell::RefCell::new(translated::Runner::shared(&mem, &t))
+        };
         mem.map(TEXT, TEXT + n);
         mem.slice(TEXT, n as usize).copy_from_slice(&img.data);
         mem.map(STACK_LO, STACK_HI);
         mem.map(SCRATCH, SCRATCH + 0x1000);
-        Guest { c, mem, addr: ranges.iter().map(|r| r.0).collect(), smc }
+        Guest {
+            c,
+            mem,
+            addr: ranges.iter().map(|r| r.0).collect(),
+            smc,
+            code: n,
+            #[cfg(feature = "translate")]
+            module,
+        }
     }
 
     /// cdecl call of snippet `k` with dword arguments; returns the CPU afterwards.
@@ -56,11 +85,55 @@ impl Guest {
         top -= 4;
         self.mem.wr32(top, RET_MAGIC);
         cpu.r[ESP] = top;
+        #[cfg(not(feature = "translate"))]
         self.c.call(&mut cpu, self.addr[k]);
+        #[cfg(feature = "translate")]
+        self.both(&mut cpu, self.addr[k]);
         cpu
+    }
+
+    /// The memory the tests use: code, the top of the stack, scratch.
+    #[cfg(feature = "translate")]
+    fn regions(&self) -> Vec<Vec<u8>> {
+        [(TEXT, self.code), (STACK_HI - 0x1_0000, 0x1_0000), (SCRATCH, 0x1000)].iter().map(|&(a, n)| self.mem.slice(a, n as usize).to_vec()).collect()
+    }
+
+    #[cfg(feature = "translate")]
+    fn restore(&self, saved: &[Vec<u8>]) {
+        for (bytes, a) in saved.iter().zip([TEXT, STACK_HI - 0x1_0000, SCRATCH]) {
+            self.mem.slice(a, bytes.len()).copy_from_slice(bytes);
+        }
+    }
+
+    /// Run the machine code, then the translated module from the same start; both must end alike.
+    #[cfg(feature = "translate")]
+    fn both(&self, cpu: &mut Cpu, addr: u32) {
+        let before = self.regions();
+        let mut second: Cpu = unsafe { std::ptr::read(cpu) };
+        self.c.call(cpu, addr);
+        let native = self.regions();
+        self.restore(&before);
+        self.module.borrow_mut().call(&mut second, addr);
+        assert_eq!(state(cpu), state(&second), "registers differ after {addr:#x} (machine code left, translated right)");
+        assert!(native == self.regions(), "memory differs after {addr:#x}");
     }
 }
 
+
+/// Everything of the CPU record but the host pointer.
+pub fn state(c: &Cpu) -> impl PartialEq + std::fmt::Debug + use<> {
+    (c.r, [c.cf, c.pf, c.zf, c.sf, c.of, c.df], c.top, c.fsw, c.fcw, c.st.map(f64::to_bits), c.st_int, c.st_int_of, c.mm, c.stop, c.foreign)
+}
+
+/// The snippets translated as the tool does it.
+#[cfg(feature = "translate")]
+pub fn translated(snippets: &[(&str, Snippet)], hooks: &[u32], opts: &fcop::translate::Options) -> Result<fcop::translate::Translated, fcop::translate::Error> {
+    let (img, ranges) = assemble(snippets);
+    let mut code = Code::new(&img);
+    let prog = Program::build(&mut code, &ranges);
+    let smc = Smc::find(&prog, &mut code);
+    fcop::translate::translate(&prog, &smc, &mut code, hooks, opts)
+}
 
 /// The snippets as a program's image at 0x401000, and each one's range.
 pub fn assemble(snippets: &[(&str, Snippet)]) -> (Image, Vec<(u32, u32, String)>) {

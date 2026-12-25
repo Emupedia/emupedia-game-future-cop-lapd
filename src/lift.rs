@@ -1115,7 +1115,7 @@ impl<'a, 'f> Lifter<'a, 'f> {
             self.b.switch_to_block(other);
             // the browser's code: a table that holds every index needs no search of the
             // function's instructions, which would tangle every loop around it
-            if matches!(self.memory, GuestMemory::Linear { .. }) && self.f.proven.contains(&i.ip32()) {
+            if matches!(self.memory, GuestMemory::Linear { .. }) && self.proven_table(i.ip32()) {
                 self.exit_to(t, None);
             } else {
                 self.jump_dyn(t);
@@ -1125,6 +1125,12 @@ impl<'a, 'f> Lifter<'a, 'f> {
             self.exit_to(t, None);
         }
         true
+    }
+
+    /// Discovery proved the table of the jump at `ip` complete, and the game does not rewrite
+    /// the range check the proof relies on (the two instructions before it).
+    fn proven_table(&self, ip: u32) -> bool {
+        self.f.proven.contains(&ip) && !self.f.ins.range(..ip).rev().take(2).any(|a| self.smc.imm.contains_key(a) || self.smc.variants.contains_key(a))
     }
 
     /// next + the rewritten offset of a jump or call

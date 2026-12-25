@@ -6,11 +6,14 @@
 //! function or which word of the runtime is meant, and the module writer turns them into its
 //! imports and table slots.
 
+mod emit;
+mod module;
 pub mod shape;
 
 use crate::discover::{Code, Program};
 use crate::lift::{GuestMemory, Lifter, Refs};
 use crate::smc::Smc;
+use cranelift_codegen::control::ControlPlane;
 use cranelift_codegen::ir::immediates::Imm64;
 use cranelift_codegen::ir::types::{F64, I32};
 use cranelift_codegen::ir::{self, AbiParam, ExtFuncData, ExternalName, FuncRef, GlobalValue, GlobalValueData, InstBuilder, Signature, Type, UserExternalName, UserFuncName};
@@ -194,4 +197,89 @@ pub fn lift_program(prog: &Program, smc: &Smc, code: &mut Code, hooks: &[u32], o
     }
     funcs[foreign as usize] = stub(foreign, "rt_foreign", None, &mut fctx, cfg);
     Lifted { funcs, slot_of, hooked, foreign, missing }
+}
+
+/// The written module and what the runtime needs to use it.
+pub struct Translated {
+    pub wasm: Vec<u8>,
+    /// guest address -> table slot (`table_base` + position)
+    pub slots: BTreeMap<u32, u32>,
+    pub foreign_slot: u32,
+    /// the hooked functions in address order: (address, slot of the original)
+    pub hooked: Vec<(u32, u32)>,
+    /// where guest address 0 sits in linear memory (`Options::guest_base`)
+    pub guest_base: u32,
+    pub report: Report,
+}
+
+/// Numbers about a translation.
+pub struct Report {
+    pub functions: usize,
+    pub instructions: usize,
+    /// jump tables, and those proven complete
+    pub tables: usize,
+    pub proven: usize,
+    /// functions whose blocks could not be nested
+    pub tangled: Vec<u32>,
+    pub max_locals: usize,
+    pub missing: BTreeMap<String, usize>,
+}
+
+/// Why the module was not written; `addr` is the guest function's (0: a stub).
+#[derive(Debug)]
+pub enum Error {
+    TooManyLocals { addr: u32, locals: usize },
+    Unhandled { addr: u32, what: String },
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Error::TooManyLocals { addr, locals } => write!(f, "function {addr:#x} needs {locals} locals, more than the browser's engine takes"),
+            Error::Unhandled { addr, what } => write!(f, "function {addr:#x}: the writer does not handle {what}"),
+        }
+    }
+}
+
+/// The whole program as a WebAssembly module; `hooks` are the functions the host replaces.
+pub fn translate(prog: &Program, smc: &Smc, code: &mut Code, hooks: &[u32], opts: &Options) -> Result<Translated, Error> {
+    let mut lifted = lift_program(prog, smc, code, hooks, opts);
+    // the guest address each position belongs to, for messages and the report
+    let mut address = vec![0; lifted.funcs.len()];
+    for (&a, &position) in &lifted.slot_of {
+        address[position as usize] = a;
+    }
+    for &(a, position) in &lifted.hooked {
+        address[position as usize] = a;
+    }
+    if opts.optimize {
+        let isa = target();
+        for (f, &addr) in lifted.funcs.iter_mut().zip(&address) {
+            let mut context = cranelift_codegen::Context::for_function(std::mem::replace(f, ir::Function::new()));
+            context.optimize(&*isa, &mut ControlPlane::default()).map_err(|e| Error::Unhandled { addr, what: format!("{e:?}") })?;
+            *f = context.func;
+        }
+    }
+    let written = module::write(&lifted, opts).map_err(|failure| match failure {
+        module::Failure::TooManyLocals(p, locals) => Error::TooManyLocals { addr: address[p as usize], locals },
+        module::Failure::Unhandled(p, what) => Error::Unhandled { addr: address[p as usize], what },
+    })?;
+    let report = Report {
+        functions: prog.fns.len(),
+        instructions: prog.fns.values().map(|f| f.ins.len()).sum(),
+        tables: prog.fns.values().map(|f| f.tables.len()).sum(),
+        proven: prog.fns.values().map(|f| f.proven.len()).sum(),
+        tangled: written.tangled.iter().map(|&p| address[p as usize]).collect(),
+        max_locals: written.max_locals,
+        missing: lifted.missing,
+    };
+    let slot = |position: u32| opts.table_base + position;
+    Ok(Translated {
+        wasm: written.wasm,
+        slots: lifted.slot_of.iter().map(|(&a, &p)| (a, slot(p))).collect(),
+        foreign_slot: slot(lifted.foreign),
+        hooked: lifted.hooked.iter().map(|&(a, p)| (a, slot(p))).collect(),
+        guest_base: opts.guest_base,
+        report,
+    })
 }
