@@ -48,6 +48,12 @@ pub fn frame_shown() {
     window::frame_shown();
 }
 
+/// The player clicked or pressed a key: sound may start.
+#[wasm_bindgen]
+pub fn resume_audio() {
+    fcop::platform::dsound::resume_output();
+}
+
 #[wasm_bindgen]
 pub fn input_move(x: i32, y: i32) {
     window::input_move(x, y);

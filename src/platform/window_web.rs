@@ -192,6 +192,12 @@ pub fn key_name(_vk: u8, _scan: u8) -> Option<String> {
     None
 }
 
+/// For test builds: whether the window's state is in use.
+#[cfg(feature = "web-test")]
+pub fn borrowed() -> bool {
+    WINDOW.with(|w| w.try_borrow_mut().is_err())
+}
+
 // ---- what the page tells (between the game's threads' turns) -------------------------------------
 
 fn push(i: Input) {

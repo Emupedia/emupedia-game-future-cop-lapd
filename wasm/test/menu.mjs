@@ -1,4 +1,4 @@
-// The main menu in a browser:
+// The main menu in a browser, and into the first mission:
 //   node wasm/test/menu.mjs     (after: node wasm/build.mjs --test)
 // FCOP_DATA names your game data (a folder holding FCopLAPD and Video); CHROME the browser.
 // SHOT=<file.png> also saves what the menu looks like.
@@ -16,10 +16,20 @@ if (!data) {
 const server = spawn(process.execPath, [fileURLToPath(new URL('../tools/serve.mjs', import.meta.url)), '--data', data, '--port', '0'], { stdio: ['ignore', 'pipe', 'inherit'] });
 const url = await new Promise((resolve) => server.stdout.once('data', (line) => resolve(String(line).trim())));
 const browser = await launch();
+// every part is tried, and what failed is told at the end
+const failures = [];
+const part = async (name, check) => {
+	try {
+		await check();
+	} catch (error) {
+		failures.push(`${name}: ${error.message.split('\n').slice(0, 3).join(' ')}`);
+	}
+};
 // the Preferences button in the menu's 640x480 picture
 const PREFERENCES = [158, 244];
 try {
-	const page = await browser.page();
+	// (what the page fetches is noted, for the Audio screen)
+	const page = await browser.page({ before: 'window.__fetched = []; const plain = window.fetch; window.fetch = (u, ...a) => { __fetched.push(String(u)); return plain(u, ...a); };' });
 	await page.resize(1280, 960);
 	await page.open(url);
 	await page.until('window.fcop?.frames() > 0', 90_000);
@@ -47,17 +57,109 @@ try {
 		await openAndClose();
 	}
 
+	await part('sound', async () => {
+		// sound goes out once the page has been clicked (the browser holds it back until then)
+		const heard = await page.evaluate('fcop.audio()');
+		await page.sleep(1000);
+		assert((await page.evaluate('fcop.audio()')) > heard + 5, 'the sound output runs');
+	});
+
+	await part('the Audio screen', async () => {
+		// the Audio screen does not fetch the missions (for menu music, which the browser has not)
+		await page.click(...PREFERENCES);
+		await page.until('fcop.dialog()', 10_000);
+		const fetched = await page.evaluate('__fetched.length');
+		try {
+			await page.click(209, 208);
+			await page.sleep(3000);
+			assert.deepEqual(await page.evaluate(`__fetched.slice(${fetched}).filter((u) => /missions/i.test(u))`), []);
+		} finally {
+			await page.key('Escape', 27);
+			await page.sleep(500);
+			await page.key('Escape', 27);
+			await page.until('!fcop.dialog()', 10_000);
+		}
+	});
+
 	// out of sight and back, it goes on
 	await page.minimize();
 	await page.sleep(1500);
 	await page.restore();
 	await openAndClose();
+	// into the first mission: its 3D picture has a depth buffer (without it the walls, which are
+	// drawn first, hid nothing)
+	await page.resize(1280, 960);
+	await page.sleep(500);
+	await page.click(484, 303);
+	await page.until('fcop.depth()', 60_000);
+	await part('sound in the mission', async () => {
+		// the gun, fired for a few seconds, is heard
+		await page.sleep(5000);
+		await page.evaluate('fcop.peak()'); // from here on
+		await page.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ' }))`);
+		await page.sleep(4000);
+		await page.evaluate(`window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space', key: ' ' }))`);
+		const loudest = await page.evaluate('fcop.peak()');
+		assert(loudest > 0.01, `the gun is heard (loudest sample ${loudest})`);
+	});
 	assert.deepEqual(page.errors, [], 'no errors in the page');
+
+	await part('Precinct Assault', async () => {
+		// Precinct Assault from a fresh page, the mouse moving while it loads
+		const assault = await browser.page();
+		await assault.open(url);
+		await assault.until('window.fcop?.frames() > 0', 90_000);
+		await assault.sleep(12_000);
+		await assault.click(506, 47); // "map": Precinct Assault
+		await assault.sleep(1000);
+		await assault.click(484, 303);
+		for (let k = 0; k < 40; k++) {
+			await assault.mouseToFrame(100 + (k % 10) * 40, 200);
+			await assault.sleep(400);
+		}
+		if (process.env.SHOT) await writeFile(process.env.SHOT.replace('.png', '-assault.png'), Buffer.from(await assault.screenshot(), 'base64'));
+		assert.deepEqual(assault.errors, [], 'no errors in a Precinct Assault mission');
+		assert(await assault.evaluate('fcop.depth()'), 'in the mission');
+	});
+
+	await part('Quit', async () => {
+		// Quit says the game has ended, and nothing more
+		const quitting = await browser.page();
+		await quitting.open(url);
+		await quitting.until('window.fcop?.frames() > 0', 90_000);
+		await quitting.sleep(12_000);
+		await quitting.click(156, 304);
+		await quitting.until('fcop.dialog()', 10_000); // "Do you really want to quit?"
+		await quitting.click(278, 262); // "Yes"
+		await quitting.until(`document.getElementById('status').textContent !== ''`, 30_000);
+		await quitting.sleep(1000);
+		assert.match(await quitting.evaluate(`document.getElementById('status').textContent`), /has ended/);
+		assert.deepEqual(quitting.errors, [], 'no errors on quitting');
+	});
+
+	await part('Host and Join', async () => {
+		// network play is not in the browser: its buttons must not break the page
+		const net = await browser.page();
+		await net.open(url);
+		await net.until('window.fcop?.frames() > 0', 90_000);
+		await net.sleep(12_000);
+		for (const y of [161, 191]) {
+			await net.click(156, y);
+			await net.sleep(3000);
+			await net.key('Escape', 27);
+			await net.sleep(1500);
+		}
+		const frames = await net.evaluate('fcop.frames()');
+		await net.sleep(2000);
+		assert((await net.evaluate('fcop.frames()')) > frames, 'it goes on');
+		assert.deepEqual(net.errors, [], 'no errors on Host and Join');
+	});
 
 	// a browser that cannot pause WebAssembly is told so
 	const bare = await browser.page({ before: 'delete WebAssembly.Suspending;' });
 	await bare.open(url);
 	await bare.until(`document.getElementById('status')?.textContent.includes('JSPI')`, 10_000);
+	assert.deepEqual(failures, [], 'every part');
 	console.log('menu: ok');
 } finally {
 	await browser.close();

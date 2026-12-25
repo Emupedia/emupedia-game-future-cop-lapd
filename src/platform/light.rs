@@ -188,6 +188,13 @@ fn recoloured_pages() -> &'static HashSet<u64> {
     })
 }
 
+/// In the browser a file is fetched while its thread waits: the recoloured mission is read when
+/// the renderer opens, not at the first download, which has the renderer borrowed.
+#[cfg(target_arch = "wasm32")]
+pub fn preload() {
+    recoloured_pages();
+}
+
 /// A download's texels (RGBA8, `key` its hash) in the PlayStation's colours, where they differ.
 pub fn recolour(key: u64, rgba: &mut [u8]) {
     if !ps_colors() || !recoloured_pages().contains(&key) {

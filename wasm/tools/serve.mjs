@@ -25,12 +25,15 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 // the game's program is built into the site; no program is handed out
 const PROGRAMS = /\.(exe|dll)$/i;
 
-/** Every data file below `dir`, as [path, size]. */
+/** Every data file below `dir`, as [path, size, time of its last change]. */
 async function list(dir, under, out) {
 	for (const entry of await readdir(dir, { withFileTypes: true })) {
 		const path = `${under}/${entry.name}`;
 		if (entry.isDirectory()) await list(join(dir, entry.name), path, out);
-		else if (entry.isFile() && !PROGRAMS.test(entry.name)) out.push([path, (await stat(join(dir, entry.name))).size]);
+		else if (entry.isFile() && !PROGRAMS.test(entry.name)) {
+			const found = await stat(join(dir, entry.name));
+			out.push([path, found.size, Math.floor(found.mtimeMs)]);
+		}
 	}
 }
 

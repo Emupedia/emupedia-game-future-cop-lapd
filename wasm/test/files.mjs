@@ -57,6 +57,12 @@ assert.deepEqual(fetched, [], 'kept from before');
 await files.load('FCopLAPD/Missions/M2C', 6);
 assert.deepEqual(fetched, ['FCopLAPD/Missions/M2C'], 'a changed file is fetched again');
 
+// the same size changed again (a setting saved natively keeps its length): fetched again
+fetched.length = 0;
+await files.load('FCopLAPD/Missions/M2C', 5, 1);
+await files.load('FCopLAPD/Missions/M2C', 5, 2);
+assert.deepEqual(fetched, ['FCopLAPD/Missions/M2C', 'FCopLAPD/Missions/M2C'], 'a later change is fetched again');
+
 clearTimeout(limit);
 scheduler.close();
 console.log('files: ok');

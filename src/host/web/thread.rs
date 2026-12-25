@@ -79,6 +79,10 @@ fn pause() {
             assert!(task.stack[..MARKER.len()] == MARKER, "guest thread stack overflow");
         }
     }
+    // (a test build refuses what would break the page: a pause while the window or the 3D
+    // renderer is in use, which the page's next call or another thread then finds taken)
+    #[cfg(feature = "web-test")]
+    assert!(!crate::platform::window::borrowed() && !crate::platform::glide::borrowed(), "a pause with the window or the 3D renderer borrowed");
     // what the platform keeps per thread is one set of variables here
     let state = crate::platform::ThreadState::take();
     unsafe { suspend() };
@@ -197,6 +201,8 @@ pub extern "C" fn task_main(task: u32) {
     if let Some(f) = f {
         f()
     }
+    // the next thread to start would else find what this one kept in the host's variables
+    drop(crate::platform::ThreadState::take());
 }
 
 #[unsafe(no_mangle)]
@@ -210,6 +216,8 @@ pub extern "C" fn sched_finish(task: u32) {
 #[unsafe(no_mangle)]
 pub extern "C" fn set_hidden(hidden: u32) {
     static AT: Mutex<Option<u64>> = Mutex::new(None);
+    // (the sound output goes on by itself: stop what it mixes too)
+    crate::platform::dsound::halt(hidden != 0);
     let mut at = AT.lock().unwrap_or_else(|e| e.into_inner());
     if hidden != 0 {
         at.get_or_insert_with(crate::platform::kernel32::guest_us);

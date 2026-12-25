@@ -20,6 +20,7 @@ static FLAG: AtomicU32 = AtomicU32::new(0);
 static SPINNING: AtomicU32 = AtomicU32::new(0);
 static SPUN: AtomicU32 = AtomicU32::new(0);
 static SPOILED: AtomicU32 = AtomicU32::new(0);
+static FRESH: AtomicU32 = AtomicU32::new(0);
 
 /// Three turns each for two threads, each keeping 64 KB on its in-memory stack across the waits.
 fn player(name: char, me: u32) {
@@ -74,16 +75,23 @@ pub fn threads() -> String {
     for t in started {
         let _ = t.join();
     }
+    // a thread that has not run yet starts with variables of its own, not those one that ended
+    // left behind
+    let ends = thread::spawn(|| crate::platform::set_last_error(5));
+    let starts = thread::spawn(|| FRESH.store((crate::platform::LAST_ERROR.get() == 0) as u32, Ordering::Relaxed));
+    let _ = ends.join();
+    let _ = starts.join();
     static NEVER: Signal = Signal::new();
     static HELD: Mutex<()> = Mutex::new(());
     let timed_out = NEVER.wait(&HELD, lock(&HELD), Some(Instant::now() + Duration::from_millis(5))).1;
     format!(
-        "turns {}; woke {}; timed out {}; spin ended {}; spoiled {}",
+        "turns {}; woke {}; timed out {}; spin ended {}; spoiled {}; fresh {}",
         lock(&TURNS).join(" "),
         lock(&WOKE).join(" "),
         if timed_out { "yes" } else { "no" },
         if SPUN.load(Ordering::Relaxed) == 1 { "yes" } else { "no" },
         SPOILED.load(Ordering::Relaxed),
+        if FRESH.load(Ordering::Relaxed) == 1 { "yes" } else { "no" },
     )
 }
 

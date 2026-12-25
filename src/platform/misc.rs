@@ -22,6 +22,12 @@ fn time_get_dev_caps(c: &mut Cpu) -> u32 {
 
 static TIMERS: Mutex<BTreeMap<u32, Arc<AtomicBool>>> = Mutex::new(BTreeMap::new());
 
+/// The next period of a periodic timer due `elapsed_ms` after its start, with `n` done: the one
+/// after, or, far behind (a page out of sight), the one due now: what was missed is not run.
+pub fn next_period(n: u64, elapsed_ms: u64, delay_ms: u64) -> u64 {
+    if elapsed_ms > (n + 1) * delay_ms + 200 { elapsed_ms / delay_ms } else { n + 1 }
+}
+
 /// timeSetEvent(delay, resolution, proc, user, flags): proc(id, 0, user, 0, 0) runs on its own
 /// thread, once or (TIME_PERIODIC) every `delay` ms.
 fn time_set_event(c: &mut Cpu) -> u32 {
@@ -48,7 +54,8 @@ fn time_set_event(c: &mut Cpu) -> u32 {
             if flags & 1 == 0 {
                 break;
             }
-            n += 1;
+            // (natively each missed period still runs, as it did)
+            n = if cfg!(target_arch = "wasm32") { next_period(n, start.elapsed().as_millis() as u64, delay.max(1) as u64) } else { n + 1 };
         }
     });
     id

@@ -65,6 +65,10 @@ fn discover(game: &Path, ps1_enabled: bool) -> Vec<Track> {
 }
 
 fn tracks() -> &'static [Track] {
+    // the browser plays no menu music yet: finding the tracks reads every mission file
+    if cfg!(target_arch = "wasm32") {
+        return &[];
+    }
     static TRACKS: OnceLock<Vec<Track>> = OnceLock::new();
     TRACKS.get_or_init(|| {
         let Some(game) = super::game_dir_set() else { return Vec::new() };

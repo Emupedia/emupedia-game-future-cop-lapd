@@ -17,10 +17,13 @@ async function play() {
 	const ex = await glue.default();
 	const list = await fetch('data/manifest.json', { cache: 'no-store' });
 	if (!list.ok) throw new Error(`data/manifest.json: HTTP ${list.status}`);
-	files.configure({ memory: ex.memory, arrived: glue.file_arrived, failed: glue.file_failed });
-	glue.set_manifest(await list.text());
+	const entries = await list.json();
+	files.configure({ memory: ex.memory, arrived: glue.file_arrived, failed: glue.file_failed, changed: new Map(entries.map(([path, , stamp]) => [path, stamp])) });
+	glue.set_manifest(JSON.stringify(entries.map(([path, size]) => [path, size])));
 	canvas.getContext('webgl2', { alpha: false, antialias: false });
 	glue.set_canvas(canvas);
+	// the browser lets sound out only after a click or a key
+	for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, () => glue.resume_audio(), true);
 	const scheduler = drive(ex);
 	page.whenShown(glue.frame_shown);
 	page.whenExited(() => {
@@ -29,7 +32,7 @@ async function play() {
 	});
 	events(glue, scheduler);
 	// (for the checks: only test builds have these)
-	if (glue.frames) window.fcop = { frames: glue.frames, dialog: glue.dialog_open, depth: glue.depth_buffer };
+	if (glue.frames) window.fcop = { frames: glue.frames, dialog: glue.dialog_open, depth: glue.depth_buffer, audio: glue.audio_callbacks, peak: glue.audio_peak };
 	say('');
 	await scheduler.run('start');
 }

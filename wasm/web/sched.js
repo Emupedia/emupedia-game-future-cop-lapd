@@ -66,6 +66,11 @@ function over(task) {
 }
 
 function failed(error) {
+	// after the game ended (`exited`), the trap that follows is no failure
+	if (stopped) {
+		main?.resolve();
+		return;
+	}
 	stopped = true;
 	console.error(error);
 	main?.reject(error);

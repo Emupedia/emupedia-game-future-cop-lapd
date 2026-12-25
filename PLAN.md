@@ -881,11 +881,12 @@ Done (plan 1): the translator build tool (feature `translate`, `src/translate/`,
 lifter's 32-bit target, proven jump tables, the whole-game comparison (12,058 runs, no difference),
 `FCOP_MEASURE`, V8's call depth.
 
-Done (plan 2, the menu): the native platform layer compiles for wasm32 and runs merged with the translated
-game (`wasm/runtime`, `wasm/build.mjs`); `src/host/` gives it the browser's clock, its threads as paused
+Done (plan 2, the menu, and a first step into missions): the native platform layer compiles for wasm32 and
+runs merged with the translated game (`wasm/runtime`, `wasm/build.mjs`); `src/host/` gives it the browser's clock, its threads as paused
 stacks (JSPI, `wasm/web/sched.js`) and files fetched as opened (`wasm/tools/serve.mjs`); the main menu and
 its dialogs work in Chrome with mouse and keyboard (`wasm/test/menu.mjs`). `tests/web_rules.rs` keeps the
-platform layer asking `host` for clocks, threads and files.
+platform layer asking `host` for clocks, threads and files. Missions render (depth buffer alone, no depth
+attachment) at the original 37.5 frames a second, with sound (cpal's Web Audio, from the first click or key).
 
 Open:
 - [ ] A measured play (`FCOP_MEASURE=1`): the real call depth and the heap's top.
@@ -893,12 +894,12 @@ Open:
       functions that could not nest and 23,486 locals in the largest, the page peaked at 5.9 GB entering the
       first mission and crashed in play; with the jump tables proven (15 left, 11,645 locals) the peak is
       1.5 GB. Watch it when the translator changes; one local per value is what is left to cut.
-- [ ] Plan 3: a mission with Glide on WebGL2. No depth attachment or depth buffer in the browser yet
-      (`glide::gbuffer`); the frame rate decides whether to go on.
+- [ ] Plan 3: missions in the browser, tested through (Precinct Assault starts; a whole mission not yet
+      played through). No depth attachment, so no effects, in the browser (`glide::gbuffer`).
       - Guest memory layout: a low or null guest access succeeds in linear memory (native faults).
       - Loops closed by indirect jumps or tail calls have no countdown: check none spins.
       - Host reads stay inside the guest (the test build asserts it): true on the menu, check in missions.
-- [ ] Later: sound, videos, gamepads, keeping saves and settings, fullscreen, comparing real play, the
+- [ ] Later: menu music, videos, gamepads, keeping saves and settings, fullscreen, comparing real play, the
       EmuShell page, publishing, effects.
 - Known: an x87 add or multiply of two NaNs may keep the other NaN's payload than the machine code.
 - Minor: the 50,000-locals check does not count the parameter; `translate`'s refusal prints the expected

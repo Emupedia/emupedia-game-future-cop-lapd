@@ -14,7 +14,7 @@ const limit = setTimeout(() => {
 }, 20_000);
 
 await scheduler.run('selftest_threads');
-assert.equal(glue.selftest_result(), 'turns a1 b1 a2 b2 a3 b3; woke 10 20; timed out yes; spin ended yes; spoiled 0');
+assert.equal(glue.selftest_result(), 'turns a1 b1 a2 b2 a3 b3; woke 10 20; timed out yes; spin ended yes; spoiled 0; fresh yes');
 
 // hidden 200 ms in the middle of a 20 ms sleep: nothing runs, and the guest's clock does not see
 // the time away

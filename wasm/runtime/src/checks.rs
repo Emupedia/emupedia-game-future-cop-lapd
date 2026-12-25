@@ -28,6 +28,16 @@ pub fn depth_buffer() -> bool {
 }
 
 #[wasm_bindgen]
+pub fn audio_callbacks() -> u32 {
+    platform::dsound::output_callbacks()
+}
+
+#[wasm_bindgen]
+pub fn audio_peak() -> f32 {
+    platform::dsound::output_peak()
+}
+
+#[wasm_bindgen]
 pub fn dialog_open() -> bool {
     platform::dialog::any_open()
 }

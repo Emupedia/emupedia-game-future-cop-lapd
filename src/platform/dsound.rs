@@ -379,6 +379,8 @@ fn start_output() {
                 move |out: &mut [T], _: &cpal::OutputCallbackInfo| {
                     buf.resize(out.len() / ch, [0.0; 2]);
                     MIX.lock().unwrap_or_else(|e| e.into_inner()).mix(&mut buf);
+                    #[cfg(target_arch = "wasm32")]
+                    page::heard(&buf);
                     for (frame, s) in out.chunks_mut(ch).zip(&buf) {
                         for (k, o) in frame.iter_mut().enumerate() {
                             let v = if k < 2 { s[k] } else { 0.0 };
@@ -412,19 +414,90 @@ fn start_output() {
     });
     match stream {
         // the stream plays as long as it exists: for the whole run
+        #[cfg(not(target_arch = "wasm32"))]
         Some(s) => std::mem::forget(s),
+        #[cfg(target_arch = "wasm32")]
+        Some(s) => {
+            page::STREAM.set(Some(s));
+            // until the page lets sound out
+            advance_silently();
+        }
         None => {
             log!("warn: no audio output: sound runs silently");
             MIX.lock().unwrap_or_else(|e| e.into_inner()).out_rate = 44100;
-            crate::host::thread::spawn(|| {
-                let mut buf = vec![[0.0f32; 2]; 441];
-                loop {
-                    crate::host::thread::sleep(Duration::from_millis(10));
-                    MIX.lock().unwrap_or_else(|e| e.into_inner()).mix(&mut buf);
-                }
-            });
+            advance_silently();
         }
     }
+}
+
+/// Without sound coming out (no device; in the browser also before the first click), the play
+/// positions still move in real time: the game waits on them.
+fn advance_silently() {
+    crate::host::thread::spawn(|| {
+        let mut buf = vec![[0.0f32; 2]; 441];
+        loop {
+            crate::host::thread::sleep(Duration::from_millis(10));
+            #[cfg(target_arch = "wasm32")]
+            if page::running() {
+                continue;
+            }
+            MIX.lock().unwrap_or_else(|e| e.into_inner()).mix(&mut buf);
+        }
+    });
+}
+
+/// The browser lets sound out only after the player has clicked or pressed a key: the stream is
+/// kept, and the page asks for it to start then.
+#[cfg(target_arch = "wasm32")]
+mod page {
+    use crate::host::time::Instant;
+    use std::cell::RefCell;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::time::Duration;
+
+    thread_local! {
+        pub static STREAM: RefCell<Option<cpal::Stream>> = const { RefCell::new(None) };
+    }
+    /// when the output last asked for sound
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    pub static CALLBACKS: AtomicU32 = AtomicU32::new(0);
+    /// the loudest sample since asked (an f32's bits; they order as the positive numbers do)
+    pub static PEAK: AtomicU32 = AtomicU32::new(0);
+
+    pub fn heard(frames: &[[f32; 2]]) {
+        *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+        CALLBACKS.fetch_add(1, Ordering::Relaxed);
+        let loudest = frames.iter().flatten().fold(0.0f32, |a, s| a.max(s.abs()));
+        PEAK.fetch_max(loudest.to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn running() -> bool {
+        LAST.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|t| t.elapsed() < Duration::from_millis(200))
+    }
+}
+
+/// The player clicked or pressed a key: the browser lets sound out from here on.
+#[cfg(target_arch = "wasm32")]
+pub fn resume_output() {
+    use cpal::traits::StreamTrait;
+    page::STREAM.with_borrow(|s| {
+        if let Some(Err(e)) = s.as_ref().map(|s| s.play()) {
+            log!("warn: audio: {e}");
+        }
+    });
+}
+
+/// For the browser's checks: how often the output asked for sound.
+#[cfg(all(target_arch = "wasm32", feature = "web-test"))]
+pub fn output_callbacks() -> u32 {
+    page::CALLBACKS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// For the browser's checks: the loudest sample given out since the last question.
+#[cfg(all(target_arch = "wasm32", feature = "web-test"))]
+pub fn output_peak() -> f32 {
+    f32::from_bits(page::PEAK.swap(0, std::sync::atomic::Ordering::Relaxed))
 }
 
 // ---- DirectSound ------------------------------------------------------------------------------

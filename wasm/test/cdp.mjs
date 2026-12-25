@@ -30,21 +30,30 @@ export async function launch({ args: more = [], log: onLog } = {}) {
 	const exited = new Promise((r) => child.once('exit', r));
 	// (read whether or not anyone wants it: a full pipe would stop the browser)
 	child.stdout.on('data', (data) => onLog?.(String(data)));
-	const endpoint = await new Promise((resolve, reject) => {
-		let log = '';
-		child.stderr.on('data', (data) => {
-			onLog?.(String(data));
-			log += data;
-			const found = log.match(/DevTools listening on (ws:\S+)/);
-			if (found) resolve(found[1]);
+	let endpoint;
+	let socket;
+	try {
+		endpoint = await new Promise((resolve, reject) => {
+			let log = '';
+			child.stderr.on('data', (data) => {
+				onLog?.(String(data));
+				log += data;
+				const found = log.match(/DevTools listening on (ws:\S+)/);
+				if (found) resolve(found[1]);
+			});
+			child.once('exit', () => reject(new Error(`the browser ended: ${log}`)));
 		});
-		child.once('exit', () => reject(new Error(`the browser ended: ${log}`)));
-	});
-	const socket = new WebSocket(endpoint);
-	await new Promise((resolve, reject) => {
-		socket.onopen = resolve;
-		socket.onerror = reject;
-	});
+		socket = new WebSocket(endpoint);
+		await new Promise((resolve, reject) => {
+			socket.onopen = resolve;
+			socket.onerror = reject;
+		});
+	} catch (error) {
+		// (a browser that does not start must not leave its folder behind)
+		child.kill();
+		await rm(temp, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+		throw error;
+	}
 	let last = 0;
 	const answers = new Map();
 	const listeners = new Map(); // session -> handler of its events

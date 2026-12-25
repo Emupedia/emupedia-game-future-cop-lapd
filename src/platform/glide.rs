@@ -1912,6 +1912,8 @@ fn sst_query_hardware(c: &mut Cpu) -> u32 {
 }
 
 fn sst_win_open(c: &mut Cpu) -> u32 {
+    #[cfg(target_arch = "wasm32")]
+    super::light::preload();
     let res = arg(c, 1);
     let (w, h) = match res {
         0 => (320, 200),
@@ -1942,6 +1944,12 @@ fn sst_win_open(c: &mut Cpu) -> u32 {
     let ok = g.is_some();
     GLIDE.with(|s| *s.borrow_mut() = g);
     ok as u32
+}
+
+/// For test builds of the browser: whether the renderer's state is in use.
+#[cfg(all(target_arch = "wasm32", feature = "web-test"))]
+pub fn borrowed() -> bool {
+    GLIDE.with(|g| g.try_borrow_mut().is_err())
 }
 
 /// For the browser's checks: whether the 3D picture is drawn with a depth buffer.
