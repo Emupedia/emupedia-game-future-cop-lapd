@@ -12,6 +12,7 @@ pub mod shape;
 
 use crate::discover::{Code, Program};
 use crate::lift::{GuestMemory, Lifter, Refs};
+use crate::rt::layout::{GAME_TABLE_BASE, GUEST_BASE};
 use crate::smc::Smc;
 use cranelift_codegen::control::ControlPlane;
 use cranelift_codegen::ir::immediates::Imm64;
@@ -35,7 +36,7 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Options {
-        Options { guest_base: 0x1_0000, table_base: 0x1_0000, optimize: true, max_locals: 50_000 }
+        Options { guest_base: GUEST_BASE, table_base: GAME_TABLE_BASE, optimize: true, max_locals: 50_000 }
     }
 }
 
@@ -243,6 +244,18 @@ impl std::fmt::Display for Error {
             Error::Unhandled { addr, what } => write!(f, "function {addr:#x}: the writer does not handle {what}"),
         }
     }
+}
+
+/// What the browser's runtime needs of a translation to fill its dispatch table: little-endian
+/// `u32`s: the slot of the stub for calls that leave the recompiled code; the number of
+/// functions and (guest address, slot) for each; the number of hooked ones and (address, slot of
+/// the original) for each, in address order (the order the hooks' stubs count in).
+pub fn slot_table(t: &Translated) -> Vec<u8> {
+    let mut words = vec![t.foreign_slot, t.slots.len() as u32];
+    words.extend(t.slots.iter().flat_map(|(&address, &slot)| [address, slot]));
+    words.push(t.hooked.len() as u32);
+    words.extend(t.hooked.iter().flat_map(|&(address, slot)| [address, slot]));
+    words.iter().flat_map(|w| w.to_le_bytes()).collect()
 }
 
 /// The whole program as a WebAssembly module; `hooks` are the functions the host replaces.

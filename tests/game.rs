@@ -91,7 +91,7 @@ fn strict(mem: &Memory, t: &Translated) -> (Store<State>, TypedFunc<(i32, i32), 
     let table = Table::new(&mut store, TableType::new(RefType::Func, slots, Some(slots)), Ref::Func(Nullable::Null)).expect("table");
     let mut l: Linker<State> = Linker::new(&engine);
     l.define("env", "memory", memory).unwrap();
-    l.define("env", "table", table).unwrap();
+    l.define("env", "__indirect_function_table", table).unwrap();
     for (name, at) in [("rt_poll", POLL_AT), ("rt_countdown", COUNTDOWN_AT)] {
         let g = Global::new(&mut store, Val::I32(at as i32), Mutability::Const);
         l.define("env", name, g).unwrap();

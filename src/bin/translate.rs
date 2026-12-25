@@ -5,7 +5,7 @@
 use fcop::discover::{Code, Program};
 use fcop::image::{Image, load_functions};
 use fcop::smc::Smc;
-use fcop::translate::{Options, Translated, translate};
+use fcop::translate::{Options, Translated, slot_table, translate};
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -42,7 +42,7 @@ fn run(exe: &Path, out: &Path) -> Result<(), String> {
     }
     std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
     let locals: String = t.report.locals.iter().map(|(a, n)| format!("{a:#x} {n}\n")).collect();
-    for (name, bytes) in [("game.wasm", t.wasm.clone()), ("game.json", description(&t)), ("report.txt", report(&t).into_bytes()), ("locals.txt", locals.into_bytes())] {
+    for (name, bytes) in [("game.wasm", t.wasm.clone()), ("game.json", description(&t)), ("slots.bin", slot_table(&t)), ("report.txt", report(&t).into_bytes()), ("locals.txt", locals.into_bytes())] {
         std::fs::write(out.join(name), bytes).map_err(|e| format!("{name}: {e}"))?;
     }
     print!("{}", report(&t));

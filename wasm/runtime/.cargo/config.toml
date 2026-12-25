@@ -1,0 +1,18 @@
+# The numbers are those of src/rt/layout.rs (tests/web_layout.rs keeps them alike).
+[build]
+target = "wasm32-unknown-unknown"
+
+[target.wasm32-unknown-unknown]
+rustflags = [
+  # the translated game module shares the table, and its imports are the runtime's exports
+  "-C", "target-feature=+tail-call",
+  "-C", "link-arg=--export-table",
+  "-C", "link-arg=--export=__stack_pointer",
+  "-C", "link-arg=--export=__heap_base",
+  "-C", "link-arg=--export=rt_poll",
+  "-C", "link-arg=--export=rt_countdown",
+  # GUEST_BASE + GUEST_SPAN, RUNTIME_TABLE_BASE, MAIN_STACK
+  "-C", "link-arg=--global-base=553648128",
+  "-C", "link-arg=--table-base=131072",
+  "-C", "link-arg=-z", "-C", "link-arg=stack-size=8388608",
+]

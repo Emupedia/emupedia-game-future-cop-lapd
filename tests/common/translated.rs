@@ -6,11 +6,13 @@ use fcop::translate::Translated;
 use std::collections::HashMap;
 use wasmi::{Caller, Config, Engine, Global, Linker, MemoryType, Module, Mutability, Nullable, Ref, RefType, Store, Table, TableType, TypedFunc, Val};
 
-/// Where the harness keeps the CPU record and the runtime's two words in linear memory.
-const CPU_AT: u32 = 0x0180_0000;
-const POLL_AT: u32 = 0x0180_1000;
-const COUNTDOWN_AT: u32 = 0x0180_1004;
-const BYTES: usize = 32 << 20;
+/// The module's memory: room for the guest at the shipped base and what the tests use there.
+const BYTES: usize = fcop::rt::layout::GUEST_BASE as usize + (32 << 20);
+/// Where the harness keeps the CPU record and the runtime's two words in linear memory: at its
+/// top, past everything a test's guest uses.
+const CPU_AT: u32 = BYTES as u32 - 0x1000;
+const POLL_AT: u32 = BYTES as u32 - 16;
+const COUNTDOWN_AT: u32 = BYTES as u32 - 12;
 const PAGES: u32 = (BYTES >> 16) as u32;
 
 pub struct State {
@@ -65,7 +67,7 @@ impl Runner {
         let slots = t.foreign_slot + 1;
         let table = Table::new(&mut store, TableType::new(RefType::Func, slots, Some(slots)), Ref::Func(Nullable::Null)).expect("table");
         l.define("env", "memory", memory).unwrap();
-        l.define("env", "table", table).unwrap();
+        l.define("env", "__indirect_function_table", table).unwrap();
         for (name, at) in [("rt_poll", POLL_AT), ("rt_countdown", COUNTDOWN_AT)] {
             let g = Global::new(&mut store, Val::I32(at as i32), Mutability::Const);
             l.define("env", name, g).unwrap();

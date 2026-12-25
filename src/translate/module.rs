@@ -47,7 +47,7 @@ pub(super) fn write(lifted: &Lifted, opts: &Options) -> Result<Written, Failure>
     let mut imports = ImportSection::new();
     imports.import("env", "memory", EntityType::Memory(MemoryType { minimum: 0, maximum: None, memory64: false, shared: false, page_size_log2: None }));
     let slots = u64::from(opts.table_base + count);
-    imports.import("env", "table", EntityType::Table(TableType { element_type: RefType::FUNCREF, minimum: slots, maximum: None, table64: false, shared: false }));
+    imports.import("env", "__indirect_function_table", EntityType::Table(TableType { element_type: RefType::FUNCREF, minimum: slots, maximum: None, table64: false, shared: false }));
     for (name, (params, result)) in HELPERS.iter().zip(HELPER_TYPES) {
         let t = types.index((params.iter().map(|&t| vt(t)).collect(), result.iter().map(|&t| vt(t)).collect()));
         imports.import("env", name, EntityType::Function(t));

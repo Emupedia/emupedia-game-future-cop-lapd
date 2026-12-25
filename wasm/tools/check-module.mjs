@@ -19,7 +19,7 @@ const compiled = performance.now() - at
 
 const env = {
 	memory: new WebAssembly.Memory({ initial: 1 }),
-	table: new WebAssembly.Table({ element: 'anyfunc', initial: game.foreign + 1 }),
+	__indirect_function_table: new WebAssembly.Table({ element: 'anyfunc', initial: game.foreign + 1 }),
 	rt_poll: new WebAssembly.Global({ value: 'i32', mutable: false }, 16),
 	rt_countdown: new WebAssembly.Global({ value: 'i32', mutable: false }, 20),
 }
@@ -28,7 +28,7 @@ for (const im of WebAssembly.Module.imports(module)) {
 }
 new WebAssembly.Instance(module, { env })
 
-const missing = Object.values(game.slots).concat(game.hooked.map(h => h[1]), game.foreign).filter(slot => env.table.get(slot) === null)
+const missing = Object.values(game.slots).concat(game.hooked.map(h => h[1]), game.foreign).filter(slot => env.__indirect_function_table.get(slot) === null)
 if (missing.length) {
 	console.error(`empty table slots: ${missing.slice(0, 10).join(' ')}`)
 	process.exit(1)

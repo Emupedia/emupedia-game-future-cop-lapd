@@ -25,7 +25,7 @@ async function run(pairs, n, mode) {
 	const memory = new WebAssembly.Memory({ initial: 1024, maximum: 1024 })
 	const env = {
 		memory,
-		table: new WebAssembly.Table({ element: 'anyfunc', initial: game.slots }),
+		__indirect_function_table: new WebAssembly.Table({ element: 'anyfunc', initial: game.slots }),
 		rt_poll: new WebAssembly.Global({ value: 'i32', mutable: false }, POLL_AT),
 		rt_countdown: new WebAssembly.Global({ value: 'i32', mutable: false }, COUNTDOWN_AT),
 	}

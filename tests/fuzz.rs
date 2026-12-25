@@ -257,10 +257,10 @@ fn random_instructions_run_alike() {
     fuzz(0);
 }
 
-/// The offset the tool ships with: the module's memory is its own, the guest at 0x1_0000.
+/// The offset the tool ships with: the module's memory is its own, the guest at `GUEST_BASE`.
 #[test]
 fn random_instructions_run_alike_at_the_shipped_guest_base() {
-    fuzz(0x1_0000);
+    fuzz(fcop::rt::layout::GUEST_BASE);
 }
 
 fn fuzz(guest_base: u32) {

@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 
 mod cpu;
 pub use cpu::Cpu;
+pub mod layout;
 
 pub const EAX: usize = 0;
 pub const ECX: usize = 1;

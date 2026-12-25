@@ -6,7 +6,7 @@ mod common;
 use common::translated::Runner;
 use common::*;
 use fcop::rt::{self, Cpu, EAX, ESP, Event, Memory};
-use fcop::translate::{Error, Options};
+use fcop::translate::{Error, Options, slot_table};
 use iced_x86::IcedError;
 use iced_x86::code_asm::*;
 use std::sync::Mutex;
@@ -262,9 +262,21 @@ fn through_a_register(a: &mut CodeAssembler) -> Result<(), IcedError> {
 #[test]
 fn addresses_in_registers_work_at_the_shipped_guest_base() {
     let (image, ranges) = assemble(&[("through", through_a_register as Snippet)]);
-    let g = Guest::from_image_at(image, ranges, 0x1_0000);
+    let g = Guest::from_image_at(image, ranges, fcop::rt::layout::GUEST_BASE);
     g.mem.wr32(SCRATCH, 5);
     g.mem.wr32(SCRATCH + 4, 7);
     assert_eq!(g.call(0, &[SCRATCH]).r[EAX], 12);
     assert_eq!(g.mem.rd32(SCRATCH + 8), 12);
+}
+
+#[test]
+fn the_slot_table_lists_every_function_and_the_hooked_originals() {
+    let t = translated(&[("a", store as Snippet), ("b", store as Snippet)], &[], &options()).unwrap();
+    let w: Vec<u32> = slot_table(&t).chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
+    assert_eq!(w[0], t.foreign_slot);
+    assert_eq!(w[1] as usize, t.slots.len());
+    for (k, (&address, &slot)) in t.slots.iter().enumerate() {
+        assert_eq!(w[2 + 2 * k..4 + 2 * k], [address, slot]);
+    }
+    assert_eq!(w[2 + 2 * t.slots.len()] as usize, t.hooked.len());
 }
