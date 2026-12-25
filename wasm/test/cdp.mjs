@@ -20,16 +20,20 @@ const PLACES = [
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function launch() {
+/** `args`: more switches; `log`: called with what the browser writes to its error output. */
+export async function launch({ args: more = [], log: onLog } = {}) {
 	const exe = PLACES.find((p) => p && existsSync(p));
 	if (!exe) throw new Error('no Chrome or Edge found: set CHROME');
 	const temp = await mkdtemp(join(tmpdir(), 'fcop-chrome-'));
-	const args = ['--headless=new', '--mute-audio', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${join(temp, 'profile')}`, '--remote-debugging-port=0', 'about:blank'];
-	const child = spawn(exe, args, { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, TEMP: temp, TMP: temp, TMPDIR: temp } });
+	const args = ['--headless=new', '--mute-audio', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${join(temp, 'profile')}`, '--remote-debugging-port=0', ...more, 'about:blank'];
+	const child = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, TEMP: temp, TMP: temp, TMPDIR: temp } });
 	const exited = new Promise((r) => child.once('exit', r));
+	// (read whether or not anyone wants it: a full pipe would stop the browser)
+	child.stdout.on('data', (data) => onLog?.(String(data)));
 	const endpoint = await new Promise((resolve, reject) => {
 		let log = '';
 		child.stderr.on('data', (data) => {
+			onLog?.(String(data));
 			log += data;
 			const found = log.match(/DevTools listening on (ws:\S+)/);
 			if (found) resolve(found[1]);
@@ -71,7 +75,9 @@ export async function launch() {
 			if (method === 'Runtime.exceptionThrown') errors.push(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text);
 			if (method === 'Runtime.consoleAPICalled' && params.type === 'error') errors.push(params.args.map((a) => a.value ?? a.description).join(' '));
 			if (method === 'Log.entryAdded' && params.entry.level === 'error') errors.push(`${params.entry.text} ${params.entry.url ?? ''}`);
+			if (method === 'Inspector.targetCrashed') errors.push('the page crashed');
 		});
+		await to('Inspector.enable');
 		await to('Page.enable');
 		await to('Runtime.enable');
 		await to('Log.enable');
@@ -126,6 +132,8 @@ export async function launch() {
 
 	return {
 		page,
+		/** The browser's processes: [{ type, id, cpuTime }]. */
+		processes: async () => (await send('SystemInfo.getProcessInfo')).processInfo,
 		async close() {
 			await send('Browser.close').catch(() => child.kill());
 			await exited;
