@@ -6,6 +6,20 @@ const say = (text) => {
 	status.textContent = text;
 };
 
+/** The screen's pictures a second: from the middle one of the times between its next ones. */
+function displayHz() {
+	return new Promise((done) => {
+		const times = [];
+		const tick = (time) => {
+			times.push(time);
+			if (times.length <= 30) return requestAnimationFrame(tick);
+			const gaps = times.slice(1).map((t, i) => t - times[i]).sort((a, b) => a - b);
+			done(1000 / gaps[gaps.length >> 1]);
+		};
+		requestAnimationFrame(tick);
+	});
+}
+
 async function play() {
 	const missing = [];
 	if (!('Suspending' in WebAssembly)) missing.push('pausable WebAssembly (JSPI)');
@@ -31,6 +45,10 @@ async function play() {
 		say('The game has ended. Reload the page to play again.');
 	});
 	events(glue, scheduler);
+	// the screen's rate is the game's where the player chose none. It is measured before the game
+	// starts; a page out of sight shows no pictures, so then it comes when the page is seen
+	const measured = displayHz().then(glue.set_display_hz);
+	await Promise.race([measured, new Promise((done) => setTimeout(done, 1000))]);
 	// (for the checks: only test builds have these)
 	if (glue.frames) window.fcop = { frames: glue.frames, dialog: glue.dialog_open, depth: glue.depth_buffer, audio: glue.audio_callbacks, peak: glue.audio_peak };
 	say('');

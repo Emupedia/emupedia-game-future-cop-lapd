@@ -15,6 +15,9 @@ runs in the browser: the menu with mouse and keyboard, missions, and sound (from
 on), with the data files fetched as the game opens them. Not yet: menu music, videos (each ends at once),
 gamepads, fullscreen, and keeping settings and saves between visits.
 
+The frame rate starts at your screen's (the game's own 37.5 on screens slower than 60 Hz); Preferences has
+the other choices.
+
 ## Building and playing it
 
 Needed: your US `FCopLAPD.exe` and game data (a folder holding `FCopLAPD/` and `Video/`), Rust with the

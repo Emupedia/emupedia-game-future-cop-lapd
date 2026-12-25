@@ -130,16 +130,46 @@ pub const CHOICES: &[u32] = &[0, 60, 75, 100, 120, 144, 165, 240, 300, UNLIMITED
 
 /// The rate in effect (0: the original).
 static RATE: AtomicU32 = AtomicU32::new(0);
+/// In `RATE`: the player chose none, so the display's (`display_default`), which the browser's
+/// page may measure only after the game has started.
+const DISPLAY: u32 = UNLIMITED - 1;
 
-/// The saved choice (frames per second, 0: the original).
+/// The choice a display of `hz` pictures a second gets: the highest not above it (with room for
+/// a rate measured a little under, as 59.94), or the original.
+pub fn matching(hz: f64) -> u32 {
+    CHOICES.iter().copied().filter(|&f| f != UNLIMITED && f as f64 <= hz * 1.02).max().unwrap_or(0)
+}
+
+/// The rate where none is chosen: the display's in the browser, the original elsewhere.
+fn display_default() -> u32 {
+    #[cfg(target_arch = "wasm32")]
+    return super::window::display_hz().map_or(0, matching);
+    #[cfg(not(target_arch = "wasm32"))]
+    0
+}
+
+/// What the player saved (frames per second, 0: the original), if anything.
+fn saved() -> Option<u32> {
+    let fps = advapi32::value("", "FrameRate").and_then(|(_, d)| Some(u32::from_le_bytes(d.get(..4)?.try_into().ok()?)))?;
+    Some(if CHOICES.contains(&fps) { fps } else { 0 })
+}
+
+/// The rate chosen (frames per second, 0: the original), or the default.
 pub fn chosen() -> u32 {
-    let fps = advapi32::value("", "FrameRate").and_then(|(_, d)| Some(u32::from_le_bytes(d.get(..4)?.try_into().ok()?))).unwrap_or(0);
-    if CHOICES.contains(&fps) { fps } else { 0 }
+    saved().unwrap_or_else(display_default)
 }
 
 /// At start, after the EXE is loaded.
 pub fn init() {
-    RATE.store(chosen(), Ordering::Relaxed);
+    RATE.store(saved().unwrap_or(DISPLAY), Ordering::Relaxed);
+}
+
+/// The rate in effect now.
+fn rate() -> u32 {
+    match RATE.load(Ordering::Relaxed) {
+        DISPLAY => display_default(),
+        fps => fps,
+    }
 }
 
 /// Preferences' OK: saved, and used from the next frame on.
@@ -184,7 +214,7 @@ fn ticks() -> f64 {
 /// Drawn frames in between: a higher rate is chosen and the game draws as we know it.
 fn active() -> bool {
     let m = mem();
-    RATE.load(Ordering::Relaxed) != 0
+    rate() != 0
         && m.rd8(GLIDE.at()) != 0
         && m.rd32(STATE.at()) == 4
         && (m.rd32(VIEWS.at()) == 1 || network() || split() && (0..2).all(|v| !waiting(m.rd32(PLAYER.at() + 4 * v))))
@@ -437,7 +467,7 @@ pub fn forget() {
 
 /// The ticks between pictures.
 fn period() -> f64 {
-    match RATE.load(Ordering::Relaxed) {
+    match rate() {
         UNLIMITED => 0.0,
         // the swap waits for the screen (a 120 Hz screen may run at 119.96)
         fps if vsync() && super::window::refresh_hz().is_some_and(|hz| fps as f64 >= hz * 0.97) => 0.0,

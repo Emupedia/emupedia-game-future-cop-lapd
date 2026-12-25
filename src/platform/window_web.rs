@@ -38,6 +38,7 @@ thread_local! {
     static OVERLAY_SET: Cell<bool> = const { Cell::new(false) };
     static FRAMES: Cell<u32> = const { Cell::new(0) };
     static YIELDED: Cell<Option<Instant>> = const { Cell::new(None) };
+    static DISPLAY_HZ: Cell<f64> = const { Cell::new(0.0) };
 }
 
 /// A picture was drawn that the browser has not shown yet.
@@ -169,8 +170,14 @@ pub fn display_modes() -> ((u32, u32), Vec<(u32, u32)>) {
     (window_size(), Vec::new())
 }
 
+/// (none: our swap does not wait for the screen, so the frame rate keeps its own pace)
 pub fn refresh_hz() -> Option<f64> {
     None
+}
+
+/// The screen's pictures a second, once the page has measured them (`set_display_hz`).
+pub fn display_hz() -> Option<f64> {
+    Some(DISPLAY_HZ.get()).filter(|&hz| hz > 0.0)
 }
 
 pub fn set_vsync(_on: bool) {}
@@ -202,6 +209,11 @@ pub fn borrowed() -> bool {
 
 fn push(i: Input) {
     INPUT.with_borrow_mut(|q| q.push_back(i));
+}
+
+/// The screen shows `hz` pictures a second.
+pub fn set_display_hz(hz: f64) {
+    DISPLAY_HZ.set(hz);
 }
 
 /// The canvas has `w` x `h` pixels now.

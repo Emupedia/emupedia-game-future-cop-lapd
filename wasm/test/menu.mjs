@@ -102,6 +102,15 @@ try {
 		const loudest = await page.evaluate('fcop.peak()');
 		assert(loudest > 0.01, `the gun is heard (loudest sample ${loudest})`);
 	});
+	await part('the frame rate', async () => {
+		// with none chosen, the screen's: 60 pictures a second here, not the game's 37.5
+		const count = () => page.evaluate('[fcop.frames(), performance.now()]');
+		const [frames, at] = await count();
+		await page.sleep(4000);
+		const [later, then] = await count();
+		const rate = (later - frames) / ((then - at) / 1000);
+		assert(rate > 55 && rate < 65, `${rate.toFixed(1)} pictures a second`);
+	});
 	assert.deepEqual(page.errors, [], 'no errors in the page');
 
 	await part('Precinct Assault', async () => {

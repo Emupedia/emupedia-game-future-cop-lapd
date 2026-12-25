@@ -38,6 +38,13 @@ pub fn set_canvas(canvas: web_sys::HtmlCanvasElement) {
     window::set_canvas(canvas);
 }
 
+/// The screen's pictures a second, as the page measured them: the frame rate where the player
+/// chose none.
+#[wasm_bindgen]
+pub fn set_display_hz(hz: f64) {
+    window::set_display_hz(hz);
+}
+
 #[wasm_bindgen]
 pub fn resize(width: u32, height: u32) {
     window::resize(width, height);

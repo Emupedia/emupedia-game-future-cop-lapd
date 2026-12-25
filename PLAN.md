@@ -886,7 +886,8 @@ runs merged with the translated game (`wasm/runtime`, `wasm/build.mjs`); `src/ho
 stacks (JSPI, `wasm/web/sched.js`) and files fetched as opened (`wasm/tools/serve.mjs`); the main menu and
 its dialogs work in Chrome with mouse and keyboard (`wasm/test/menu.mjs`). `tests/web_rules.rs` keeps the
 platform layer asking `host` for clocks, threads and files. Missions render (depth buffer alone, no depth
-attachment) at the original 37.5 frames a second, with sound (cpal's Web Audio, from the first click or key).
+attachment) at the screen's frame rate (`fps::matching`, the page measures it; pictures in between, as
+natively), with sound (cpal's Web Audio, from the first click or key).
 
 Open:
 - [ ] A measured play (`FCOP_MEASURE=1`): the real call depth and the heap's top.
