@@ -1551,24 +1551,29 @@ impl Glide {
                 false
             }
         };
+        // the game's round shadows under objects (blend ZERO, 1 - SRC_ALPHA): a fan from their
+        // centre whose rim is mostly not projected points, so its depths were other things' or
+        // none. It lies on the ground: the level ground's depths through the centre
+        let shadow = self.state.blend == (0, 5);
+        let centred = z.first().is_some_and(|&d| d > 0.0);
+        if shadow && centred && self.batch_mode == glow::TRIANGLES {
+            let dx = self.gbuf.unwrap_or(0.0);
+            super::zbuffer::lay_shadow(verts.iter().map(|&v| (xy(v).0 - dx, xy(v).1)), &mut z);
+        }
         // the depth buffer: the 3D picture's primitives with a depth at every corner (written
-        // only with their own), a batch of one kind
-        let zk = if super::zbuffer::enabled() && self.gbuf.is_some() && self.has_depth() && self.cast_only == 0 && z.iter().all(|&d| d > 0.0) {
-            if exact { 2 } else { 1 }
+        // only with their own), a batch of one kind; a shadow only tests
+        let zk = if super::zbuffer::enabled() && self.gbuf.is_some() && self.has_depth() && self.cast_only == 0 && z.iter().all(|&d| d > 0.0) && (centred || !shadow) {
+            if exact && !shadow { 2 } else { 1 }
         } else {
             0
         };
-        // ...but not the game's round shadows (blend ZERO, 1 - SRC_ALPHA): a fan whose corners
-        // are no projected points of their own, so their depths were other things' (the robot's
-        // feet): the test cut most of the shadow away. Drawn in the game's order, as before.
-        let zk = if self.state.blend == (0, 5) { 0 } else { zk };
         if zk != self.batch_z {
             self.flush(gl);
             self.batch_z = zk;
         }
         // perspective-correct textures: only with every vertex's own depth
         let mut mode = mode;
-        if exact && textured && verts.len() >= 3 && perspective() {
+        if exact && !shadow && textured && verts.len() >= 3 && perspective() {
             mode[2] |= 8;
         }
         // the display list record it comes from (`effects.rs`), in the 3D picture

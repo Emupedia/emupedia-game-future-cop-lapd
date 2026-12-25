@@ -222,6 +222,14 @@ pub fn camera() {
     v.push(Camera { cam, sun: d, t, axes });
 }
 
+/// The world's up in the view space of the camera in use.
+pub fn world_up() -> Option<[f32; 3]> {
+    let m = mem();
+    let cam = m.rd32(CAMERA.at());
+    // (the second column of the rows right, up, forward)
+    (cam != 0).then(|| [0, 1, 2].map(|r| m.rd32(cam + MATRIX + 12 * r + 4) as i32 as f32 / 65536.0))
+}
+
 /// Toward the sun (unit) in the view space of the camera in use (x right, y up, z ahead: the
 /// game's camera space).
 pub fn sun_view() -> [f32; 3] {

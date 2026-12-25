@@ -322,7 +322,7 @@ pub fn placed(r: u32) -> bool {
 }
 
 /// The centre of the view in 2560x1920 units (split screen: each view's own coordinates).
-fn centre() -> i32 {
+pub fn centre() -> i32 {
     if mem().rd8(SPLIT.at()) != 0 { 640 } else { 1280 }
 }
 

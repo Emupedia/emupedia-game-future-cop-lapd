@@ -375,9 +375,11 @@ derived from the EXE** (translated code, extracted data). `game_files/` is git-i
   writers write their depth 0.1% farther (`slack`, `FCOP_ZSLACK`: within it the game's order decides,
   coplanar surfaces fought with a strict test), test-only ones (blended, darkening, borrowed
   depths) are pulled 0.4% nearer. A batch holds one kind
-  (`Glide::batch_z`). HUD and primitives without depth as before; so are the game's round
-  shadows (blend (0, 5)): their fan's corners are no projected points of their own, the depths
-  found there are other things' (the robot's feet) and the test cut most of them away. The terrain's records
+  (`Glide::batch_z`). HUD and primitives without depth as before. The game's round shadows
+  (blend (0, 5)) are fans whose rim is mostly not projected points (found depths there were
+  other things'): each corner takes the depth of the level ground through the centre
+  (`lay_shadow`, the camera's up vector), 2% nearer, test only; untested they showed through
+  walls. The terrain's records
   (noted by `terrain::tile`, `is_terrain`) are drawn first in the 3D picture (`walker.rs`
   relinks them ahead, their order and the rest's kept, semi-transparent decals too: oil
   flickered while they kept their place among the tiles): a ground tile the buckets put after a
@@ -549,8 +551,8 @@ derived from the EXE** (translated code, extracted data). `game_files/` is git-i
   `Widescreen` in the game's key, default on). `FCOP_WIDE=0` off, `FCOP_WIDE=<aspect>` forces one. Dialog overlays stay 4:3 in the
   middle of a wide frame (`window::overlay_span`). Alt+Enter toggles borderless fullscreen (and saves it).
 - `anim.rs`: smooth model animations (issue #65; REG_DWORD `AnimationInterpolation`, default on,
-  `FCOP_ANIM=0/1`, "Smooth Animations" in Advanced Graphics; only with pictures in between,
-  `fps::shown_time`). A draw record's animation frame is +0x48 (i16); the logic changes it every
+  `FCOP_ANIM=0/1`, "Smooth Animations" in Advanced Graphics; at every frame rate, by the game
+  time the picture shows). A draw record's animation frame is +0x48 (i16); the logic changes it every
   8...32 ticks (mostly 16-24, `FCOP_ANIM_LOG=1`). The hook of model_draw 0x4280a0 notes each
   record's frame changes in the game's own frame (by game time) and draws pictures between the
   last two frames: a change at t moves from a frame before t over the time since the change
