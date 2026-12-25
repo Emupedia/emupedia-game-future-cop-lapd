@@ -52,7 +52,7 @@ enum Mode {
 /// Each player's camera and when its key was last pressed, and a guest buffer for a position.
 struct State {
     mode: [Mode; 2],
-    last: [Option<std::time::Instant>; 2],
+    last: [Option<crate::host::time::Instant>; 2],
     buf: u32,
     /// guest name tables for our cameras (first person, behind), made at their first use
     names: [u32; 2],
@@ -81,7 +81,7 @@ pub fn robot_camera(c: &mut Cpu) {
     let mode = {
         let mut s = STATE.lock().unwrap();
         // one press can count twice while the key is held (we set the game's mode back to 0)
-        let now = std::time::Instant::now();
+        let now = crate::host::time::Instant::now();
         let pressed = pressed && s.last[p].is_none_or(|t| now.duration_since(t).as_millis() >= 250);
         if pressed {
             s.last[p] = Some(now);

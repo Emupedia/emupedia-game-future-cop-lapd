@@ -18,7 +18,8 @@ use super::window::Input;
 use super::{dialog, log, mem};
 use std::collections::VecDeque;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use crate::host::time::Instant;
+use std::time::Duration;
 
 /// Nonzero while the menu is up (the window procedure passes the mouse to it only then).
 const MENU_UP: Us = Us(0x499a9c);

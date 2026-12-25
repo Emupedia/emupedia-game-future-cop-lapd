@@ -15,7 +15,8 @@
 use super::dinput::Pad;
 use crate::ver::Us;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use crate::host::time::Instant;
+use std::time::Duration;
 
 const GAME_STATE: Us = Us(0x511fb8);
 

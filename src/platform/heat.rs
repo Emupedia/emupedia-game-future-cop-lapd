@@ -133,14 +133,14 @@ pub struct Heat {
     vao: glow::VertexArray,
     /// the copy: its size and format, texture, framebuffer
     copy: Option<(((u32, u32), u32), glow::Texture, glow::Framebuffer)>,
-    start: std::time::Instant,
+    start: crate::host::time::Instant,
 }
 
 impl Heat {
     pub fn new(gl: &glow::Context) -> Heat {
         let prog = |ms: bool| compile(gl, ao::VS, &format!("{}{}{HEAT_FS}", if ms { "#define MS\n" } else { "" }, ao::COMMON));
         let vao = unsafe { gl.create_vertex_array().expect("GL vertex array") };
-        Heat { progs: [prog(false), prog(true)], vao, copy: None, start: std::time::Instant::now() }
+        Heat { progs: [prog(false), prog(true)], vao, copy: None, start: crate::host::time::Instant::now() }
     }
 
     fn drop_copy(&mut self, gl: &glow::Context) {

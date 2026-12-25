@@ -400,8 +400,8 @@ pub extern "C" fn rt_cpuid(cpu: *mut Cpu) {
 
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn rt_rdtsc(cpu: *mut Cpu) {
-    static START: OnceLock<std::time::Instant> = OnceLock::new();
-    let t = START.get_or_init(std::time::Instant::now).elapsed().as_nanos() as u64;
+    static START: OnceLock<crate::host::time::Instant> = OnceLock::new();
+    let t = START.get_or_init(crate::host::time::Instant::now).elapsed().as_nanos() as u64;
     let c = unsafe { &mut *cpu };
     c.r[EAX] = t as u32;
     c.r[EDX] = (t >> 32) as u32;

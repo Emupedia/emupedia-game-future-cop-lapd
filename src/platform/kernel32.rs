@@ -7,7 +7,8 @@ use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
-use std::time::{Duration, Instant};
+use crate::host::time::Instant;
+use std::time::Duration;
 
 const INVALID_HANDLE: u32 = 0xffff_ffff;
 const WAIT_TIMEOUT: u32 = 0x102;
@@ -206,6 +207,8 @@ pub fn terminate(code: u32) -> ! {
     if crate::rt::measuring() {
         eprintln!("{}", crate::rt::report(super::heap_top()));
     }
+    #[cfg(target_arch = "wasm32")]
+    crate::host::web::exit(code);
     #[cfg(windows)]
     unsafe {
         use windows_sys::Win32::Foundation::GetLastError;

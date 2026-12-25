@@ -3,10 +3,22 @@
 //! The player's FCopLAPD.exe is decoded (iced-x86), every function is lifted to Cranelift IR
 //! and compiled to host code; game pointers stay 32-bit in a 4 GB guest address space.
 
+// The browser has no standard output or error: what the platform layer prints goes to the
+// console. (Ahead of the modules: a macro is seen by the code after it.)
+#[cfg(target_arch = "wasm32")]
+macro_rules! eprintln {
+    ($($t:tt)*) => { web_sys::console::log_1(&format!($($t)*).into()) };
+}
+#[cfg(target_arch = "wasm32")]
+macro_rules! eprint {
+    ($($t:tt)*) => { web_sys::console::log_1(&format!($($t)*).into()) };
+}
+
 #[cfg(target_os = "android")]
 pub mod android;
 pub mod discover;
 pub mod export;
+pub mod host;
 pub mod icon;
 pub mod image;
 pub mod iso;

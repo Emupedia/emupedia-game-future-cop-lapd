@@ -103,13 +103,13 @@ const POLICE_PHASE: f64 = 0.25;
 pub fn police(red: f32) -> Vec<[f32; 3]> {
     use std::sync::atomic::Ordering::Relaxed;
     use std::sync::OnceLock;
-    static START: OnceLock<std::time::Instant> = OnceLock::new();
+    static START: OnceLock<crate::host::time::Instant> = OnceLock::new();
     let peak = f32::from_bits(POLICE_PEAK.load(Relaxed)).max(red);
     POLICE_PEAK.store(peak.to_bits(), Relaxed);
     if peak < 0.02 {
         return Vec::new();
     }
-    let t = START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64();
+    let t = START.get_or_init(crate::host::time::Instant::now).elapsed().as_secs_f64();
     if (t / POLICE_PHASE) as u64 % 2 == 0 {
         vec![[1.0, 0.04, 0.03].map(|k| k * peak)]
     } else {

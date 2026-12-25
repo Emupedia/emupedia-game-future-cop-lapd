@@ -3,6 +3,21 @@
 
 use crate::rt::{Cpu, DISPATCH, Dispatch};
 
+/// A panic's message and place go to the console (a panic stops the page's WebAssembly, which
+/// by itself only says "unreachable").
+pub fn hook_panics() {
+    std::panic::set_hook(Box::new(|info| web_sys::console::error_1(&info.to_string().into())));
+}
+
+/// For `wasm/test`: the milliseconds a 2 ms wait on the clock took, also printed.
+#[cfg(feature = "web-test")]
+pub fn clock_probe() -> f64 {
+    let t = crate::host::time::Instant::now();
+    while t.elapsed().as_micros() < 2000 {}
+    eprintln!("clock: {:?} passed", t.elapsed());
+    t.elapsed().as_secs_f64() * 1e3
+}
+
 /// Call the translated function in table slot `f`: a function pointer on wasm32 is a slot.
 extern "C" fn enter(cpu: *mut Cpu, f: *const u8) {
     let f: extern "C" fn(*mut Cpu) = unsafe { std::mem::transmute(f) };

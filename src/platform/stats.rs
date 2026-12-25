@@ -12,7 +12,8 @@
 use super::dialog::draw::glyph;
 use std::collections::VecDeque;
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use crate::host::time::Instant;
+use std::time::Duration;
 
 /// "Show Frame Rate" in Advanced Graphics (REG_DWORD `ShowFps`, default off; `FCOP_STATS=0/1`).
 static SHOW: super::light::Setting = super::light::Setting::with_default("ShowFps", "FCOP_STATS", false);

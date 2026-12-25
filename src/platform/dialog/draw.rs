@@ -145,17 +145,17 @@ pub fn text_width(s: &str) -> i32 {
     (w - 1).max(0)
 }
 
-static CARET: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+static CARET: std::sync::Mutex<Option<crate::host::time::Instant>> = std::sync::Mutex::new(None);
 
 /// The text caret blinks as Windows' does: shown and hidden for 530 ms each.
 pub fn caret_phase() -> u64 {
     let mut c = CARET.lock().unwrap();
-    c.get_or_insert_with(std::time::Instant::now).elapsed().as_millis() as u64 / 530
+    c.get_or_insert_with(crate::host::time::Instant::now).elapsed().as_millis() as u64 / 530
 }
 
 /// After a key or a click into the text the caret shows at once and blinks from there.
 pub fn caret_reset() {
-    *CARET.lock().unwrap() = Some(std::time::Instant::now());
+    *CARET.lock().unwrap() = Some(crate::host::time::Instant::now());
 }
 
 /// Text that can be typed, in `r` (its well): when it has the focus, selected as a whole

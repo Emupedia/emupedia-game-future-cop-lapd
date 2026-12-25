@@ -14,7 +14,7 @@
 use std::io::Write;
 use std::sync::Mutex;
 use std::sync::OnceLock;
-use std::time::Instant;
+use crate::host::time::Instant;
 
 struct Log {
     file: std::fs::File,

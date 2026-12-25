@@ -11,7 +11,8 @@ use super::{Import, alloc, arg, com_new, free, guest_call, log, mem, new_cstr};
 use crate::rt::Cpu;
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, OnceLock};
-use std::time::{Duration, Instant};
+use crate::host::time::Instant;
+use std::time::Duration;
 
 const OK: u32 = 0;
 const E_NOINTERFACE: u32 = 0x8000_4002;

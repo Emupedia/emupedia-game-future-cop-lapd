@@ -10,4 +10,12 @@ const ex = await glue.default({ module_or_path: await readFile(new URL('fcop_bg.
 assert.equal(ex.__stack_pointer.value, 0x800000, 'the main stack');
 assert.equal(glue.smoke(), 2, "the game's own strchr");
 assert.equal(await WebAssembly.promising(ex.pause_probe)(), 7, 'a pause and back');
+// the clock runs, and the runtime's messages reach the console
+const lines = [];
+const log = console.log;
+console.log = (...what) => lines.push(what.join(' '));
+const waited = glue.selftest_clock();
+console.log = log;
+assert(waited >= 2, `the clock: ${waited} ms`);
+assert(lines.some((l) => l.startsWith('clock:')), `the message: ${lines}`);
 console.log('boot: ok');

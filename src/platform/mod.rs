@@ -534,7 +534,8 @@ fn prof() -> bool {
 }
 
 fn prof_add(k: usize, call: std::time::Duration, wait: std::time::Duration) {
-    use std::time::{Duration, Instant};
+    use crate::host::time::Instant;
+    use std::time::Duration;
     static P: Mutex<Option<(Instant, BTreeMap<usize, (u32, Duration, Duration)>)>> = Mutex::new(None);
     let mut p = lock(&P);
     let (t0, per) = p.get_or_insert_with(|| (Instant::now(), BTreeMap::new()));
@@ -582,10 +583,10 @@ fn on_event(c: &mut Cpu, e: Event) {
                 }
             };
             LAST_CALL.store(mem().rd32(c.r[ESP]), std::sync::atomic::Ordering::Relaxed);
-            let t0 = prof().then(std::time::Instant::now);
+            let t0 = prof().then(crate::host::time::Instant::now);
             turn_give();
             let r = f(c);
-            let t1 = prof().then(std::time::Instant::now);
+            let t1 = prof().then(crate::host::time::Instant::now);
             turn_take();
             if let (Some(t0), Some(t1)) = (t0, t1) {
                 prof_add(k, t1 - t0, t1.elapsed());

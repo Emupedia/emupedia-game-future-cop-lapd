@@ -6,7 +6,8 @@ use crate::rt::Cpu;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use crate::host::time::Instant;
+use std::time::Duration;
 
 fn time_get_time(_: &mut Cpu) -> u32 {
     super::kernel32::guest_ms()

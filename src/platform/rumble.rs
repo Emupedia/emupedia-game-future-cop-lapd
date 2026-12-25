@@ -50,7 +50,8 @@ use super::{light::Setting, mem};
 use crate::rt::{call_original, Cpu, ESP};
 use crate::ver::Us;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use crate::host::time::Instant;
+use std::time::Duration;
 
 /// robot_damage(actor, amount): health down, +0xa2 up, the hit's shake.
 pub const DAMAGE: Us = Us(0x446720);

@@ -825,10 +825,10 @@ const PHASES: [&str; 5] = ["points", "add", "depths", "lights", "post"];
 static NS: [std::sync::atomic::AtomicU64; 5] = [const { std::sync::atomic::AtomicU64::new(0) }; 5];
 
 /// Times its scope as `Phase` (only under `FCOP_PHASES=1`).
-pub struct Timer(Phase, Option<std::time::Instant>);
+pub struct Timer(Phase, Option<crate::host::time::Instant>);
 
 pub fn timer(p: Phase) -> Timer {
-    Timer(p, timing().then(std::time::Instant::now))
+    Timer(p, timing().then(crate::host::time::Instant::now))
 }
 
 impl Drop for Timer {
@@ -842,12 +842,12 @@ impl Drop for Timer {
 /// `FCOP_FPS=1`: log the frames shown per second (with `FCOP_PHASES=1` the timed phases' µs
 /// per frame; called at every frame shown).
 pub fn frame_shown() {
-    static COUNT: Mutex<Option<(std::time::Instant, u32)>> = Mutex::new(None);
+    static COUNT: Mutex<Option<(crate::host::time::Instant, u32)>> = Mutex::new(None);
     if !logging() {
         return;
     }
     let mut c = COUNT.lock().unwrap();
-    let (t0, n) = c.get_or_insert_with(|| (std::time::Instant::now(), 0));
+    let (t0, n) = c.get_or_insert_with(|| (crate::host::time::Instant::now(), 0));
     *n += 1;
     if t0.elapsed().as_secs_f32() >= 1.0 {
         let n = *n;

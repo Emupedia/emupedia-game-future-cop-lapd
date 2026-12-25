@@ -520,9 +520,9 @@ fn send_rumble(pads: &[Entry]) {
 /// `FCOP_RUMBLE_TEST=1`: every pad's motors one after the other, 2 s each with 1 s rest between
 /// (strong alone, then weak alone), logged, the game's own left out: which motor is which.
 fn rumble_test() -> Option<(u8, u8)> {
-    static START: std::sync::OnceLock<Option<std::time::Instant>> = std::sync::OnceLock::new();
+    static START: std::sync::OnceLock<Option<crate::host::time::Instant>> = std::sync::OnceLock::new();
     static SHOWN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
-    let start = (*START.get_or_init(|| std::env::var("FCOP_RUMBLE_TEST").is_ok_and(|v| v != "0").then(std::time::Instant::now)))?;
+    let start = (*START.get_or_init(|| std::env::var("FCOP_RUMBLE_TEST").is_ok_and(|v| v != "0").then(crate::host::time::Instant::now)))?;
     let phase = (start.elapsed().as_millis() / 1000 % 6) as u32;
     let (motors, what) = match phase {
         0 | 1 => ((0, 255), "strong (the big motor, deep rumble) alone"),

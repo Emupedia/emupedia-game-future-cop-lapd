@@ -292,7 +292,7 @@ mod tests {
 
     #[test]
     fn disk_persistence_and_invalid_file_protection() {
-        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let nonce = crate::host::time::SystemTime::now().duration_since(crate::host::time::UNIX_EPOCH).unwrap().as_nanos();
         let dir = std::env::temp_dir().join(format!("fcop-progress-{}-{nonce}", std::process::id()));
         std::fs::create_dir(&dir).unwrap();
         let mut tracker = Tracker::load(&dir);

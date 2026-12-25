@@ -146,7 +146,7 @@ pub fn save(c: &mut Cpu) {
         log!("savestate: the mission's start was not seen");
         return;
     };
-    let t = std::time::Instant::now();
+    let t = crate::host::time::Instant::now();
     let memory = MemoryCopy::take();
     let write = || -> std::io::Result<()> {
         let tmp = path().with_extension("tmp");
@@ -190,7 +190,7 @@ pub fn save(c: &mut Cpu) {
 }
 
 pub fn load(c: &mut Cpu) {
-    let t = std::time::Instant::now();
+    let t = crate::host::time::Instant::now();
     let mut read = || -> std::io::Result<Result<(), String>> {
         let mut r = std::io::BufReader::new(std::fs::File::open(path())?);
         let mut magic = [0; 8];

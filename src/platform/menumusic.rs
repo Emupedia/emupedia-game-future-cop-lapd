@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{SystemTime, UNIX_EPOCH};
+use crate::host::time::{SystemTime, UNIX_EPOCH};
 
 const MENU_UP: Us = Us(0x499a9c);
 const VIDEO: Us = Us(0x499740);
