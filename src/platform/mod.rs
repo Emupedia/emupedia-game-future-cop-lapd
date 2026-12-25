@@ -215,6 +215,11 @@ impl Heap {
 }
 
 /// Zeroed guest memory, 16-byte aligned; 0 when the arena is full.
+/// The end of the guest heap's arena ever mapped: how much memory the guest needs.
+pub fn heap_top() -> u32 {
+    lock(&HEAP).mapped
+}
+
 pub fn alloc(size: u32) -> u32 {
     alloc_aligned(size, 16)
 }

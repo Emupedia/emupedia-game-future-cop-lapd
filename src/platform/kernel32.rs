@@ -203,6 +203,9 @@ fn exit_process(c: &mut Cpu) -> u32 {
 /// stuck in a driver keeps the process alive), before it in our saving.
 pub fn terminate(code: u32) -> ! {
     log!("ending the process");
+    if crate::rt::measuring() {
+        eprintln!("{}", crate::rt::report(super::heap_top()));
+    }
     #[cfg(windows)]
     unsafe {
         use windows_sys::Win32::Foundation::GetLastError;

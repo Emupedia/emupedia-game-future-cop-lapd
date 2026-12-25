@@ -198,6 +198,62 @@ pub fn count_file() -> Option<&'static str> {
     F.get_or_init(|| std::env::var("FCOP_COUNT").ok().filter(|v| !v.is_empty())).as_deref()
 }
 
+// ---- measuring (`FCOP_MEASURE=1`) ---------------------------------------------------------------
+// How deep guest calls nest (each is a host call, and in a browser a call on the engine's
+// stack) and where: the lifted code calls `rt_enter`/`rt_leave` around every call.
+
+static MEASURING: OnceLock<bool> = OnceLock::new();
+
+/// Measure from now on; only before the game is compiled (the calls are built in).
+pub fn set_measuring(on: bool) {
+    let _ = MEASURING.set(on);
+}
+
+pub fn measuring() -> bool {
+    *MEASURING.get_or_init(|| std::env::var("FCOP_MEASURE").is_ok_and(|v| v != "0" && !v.is_empty()))
+}
+
+thread_local! {
+    /// the addresses of this guest thread's calls under way
+    static CALLS: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+static DEPTH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static DEEPEST: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+
+/// Before a call made at `from`.
+pub extern "C" fn rt_enter(_: *mut Cpu, from: u32) {
+    CALLS.with_borrow_mut(|calls| {
+        calls.push(from);
+        let depth = calls.len() as u32;
+        if depth > DEPTH.load(std::sync::atomic::Ordering::Relaxed) {
+            let mut deepest = DEEPEST.lock().unwrap();
+            if depth > deepest.len() as u32 {
+                deepest.clone_from(calls);
+                DEPTH.store(depth, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+    });
+}
+
+/// After a call returns.
+pub extern "C" fn rt_leave(_: *mut Cpu) {
+    CALLS.with_borrow_mut(Vec::pop);
+}
+
+/// The deepest nesting of guest calls seen, and the calls' addresses there, outermost first.
+pub fn deepest() -> (u32, Vec<u32>) {
+    let chain = DEEPEST.lock().unwrap().clone();
+    (chain.len() as u32, chain)
+}
+
+/// The line a measuring run prints at its end.
+pub fn report(heap_top: u32) -> String {
+    let (depth, chain) = deepest();
+    let chain: Vec<String> = chain.iter().map(|a| format!("{a:#x}")).collect();
+    format!("measure: depth {depth} [{}], heap top {heap_top:#x}", chain.join(" "))
+}
+
 static YIELD: OnceLock<fn()> = OnceLock::new();
 
 /// What `rt_yield` does (hand the turn to a waiting thread).

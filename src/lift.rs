@@ -49,6 +49,8 @@ pub struct Refs {
     /// `GuestMemory::Linear`: a word taken down at every loop head, the thread giving up its
     /// turn at zero (in a tab nothing else runs while a loop spins, to set `poll`)
     pub countdown: Option<GlobalValue>,
+    /// `rt_enter` and `rt_leave` around every call (measuring runs only)
+    pub measure: Option<(FuncRef, FuncRef)>,
     pub guest_sig: SigRef,
 }
 
@@ -554,6 +556,10 @@ impl<'a, 'f> Lifter<'a, 'f> {
         let ret = self.iconst(I32, i.next_ip32() as i64);
         self.push32(ret);
         self.store_state();
+        if let Some((enter, _)) = self.refs.measure {
+            let at = self.iconst(I32, i.ip32() as i64);
+            self.b.ins().call(enter, &[self.cpu, at]);
+        }
         if let Some(t) = known.filter(|t| self.prog.fns.contains_key(t)) {
             let f = self.guest_fn(t);
             self.b.ins().call(f, &[self.cpu]);
@@ -561,6 +567,9 @@ impl<'a, 'f> Lifter<'a, 'f> {
             let call = self.b.ins().call(self.refs.lookup, &[self.cpu, tgt]);
             let fp = self.b.inst_results(call)[0];
             self.b.ins().call_indirect(self.refs.guest_sig, fp, &[self.cpu]);
+        }
+        if let Some((_, leave)) = self.refs.measure {
+            self.b.ins().call(leave, &[self.cpu]);
         }
         self.load_state();
         // an event handler asked to stop: return all the way out

@@ -183,6 +183,7 @@ pub fn lift_program(prog: &Program, smc: &Smc, code: &mut Code, hooks: &[u32], o
             yield_: helper(b.func, "rt_yield"),
             poll: word(b.func, DATA_POLL),
             countdown: Some(word(b.func, DATA_COUNTDOWN)),
+            measure: None,
             guest_sig: b.import_signature(guest_signature()),
         };
         let mut get_fn = |func: &mut ir::Function, a: u32| import(func, NS_GUEST, slot_of[&a], guest_signature());

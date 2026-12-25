@@ -127,6 +127,8 @@ fn compile_inner(prog: &Program, smc: &Smc, code: &mut Code, hooks: &[(u32, Hook
     jb.symbol("rt_fpu_round", rt::rt_fpu_round as *const u8);
     jb.symbol("rt_yield", rt::rt_yield as *const u8);
     jb.symbol("rt_hook", rt::rt_hook as *const u8);
+    jb.symbol("rt_enter", rt::rt_enter as *const u8);
+    jb.symbol("rt_leave", rt::rt_leave as *const u8);
     jb.symbol("rt_poll", &rt::POLL as *const _ as *const u8);
     let mut module = JITModule::new(jb);
     let tcfg = module.target_config();
@@ -152,6 +154,8 @@ fn compile_inner(prog: &Program, smc: &Smc, code: &mut Code, hooks: &[(u32, Hook
     let h_yield = decl("rt_yield", &sig(host_cc, &[ptr], None));
     let h_fpu_round = decl("rt_fpu_round", &sig(host_cc, &[I32, F64, F64, I32], Some(F64)));
     let h_hook = decl("rt_hook", &sig(host_cc, &[ptr, I32], None));
+    let h_enter = decl("rt_enter", &sig(host_cc, &[ptr, I32], None));
+    let h_leave = decl("rt_leave", &sig(host_cc, &[ptr], None));
     let d_poll = module.declare_data("rt_poll", Linkage::Import, true, false).unwrap();
 
     let ids: BTreeMap<u32, FuncId> = prog
@@ -179,7 +183,8 @@ fn compile_inner(prog: &Program, smc: &Smc, code: &mut Code, hooks: &[(u32, Hook
 
     // the cache is only for code that does not count its calls (FCOP_COUNT: their counters'
     // addresses are constants in it)
-    let cache = cache.filter(|_| rt::count_file().is_none());
+    // nor for measuring runs, whose code calls `rt_enter`
+    let cache = cache.filter(|_| rt::count_file().is_none() && !rt::measuring());
     let mut blobs = cache.and_then(|(path, key)| load(path, &key));
     // A matching header alone is not enough: every lifted function must have exactly
     // one blob for the declarations in this process. Reject incomplete or duplicate
@@ -223,6 +228,7 @@ fn compile_inner(prog: &Program, smc: &Smc, code: &mut Code, hooks: &[(u32, Hook
                         yield_: module.declare_func_in_func(h_yield, b.func),
                         poll: module.declare_data_in_func(d_poll, b.func),
                         countdown: None,
+                        measure: rt::measuring().then(|| (module.declare_func_in_func(h_enter, b.func), module.declare_func_in_func(h_leave, b.func))),
                         guest_sig: b.import_signature(guest_sig.clone()),
                     };
                     let mut get_fn = |func: &mut Function, a: u32| module.declare_func_in_func(ids[&a], func);
