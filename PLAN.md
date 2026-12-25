@@ -869,3 +869,28 @@ textures), wet streets / reflections in dark missions.
       code kept in `game_files/FCopLAPD/compiled.bin` (later starts ~0.13 s)
 - [-] Performance: x87 TOP known at compile time, fewer flag/state stores: not worth it
       (2026-11-13, "Speed of the game thread": the FPU is hardly in the profile)
+
+### 4. Browser port (branch `wasm-port`)
+
+Design: `docs/superpowers/specs/2026-12-25-browser-port-design.md`; plans in `docs/superpowers/plans/`;
+how to build and test: `wasm/README.md`. Decided (the user, 2026-12-25): the site's build translates the US
+EXE into WebAssembly and ships it in `docs/`; players supply no EXE. That departs from "never commit anything
+derived from the EXE" for the built site only; the native builds keep the rule.
+
+Done (plan 1): the translator build tool (feature `translate`, `src/translate/`, `src/bin/translate.rs`), the
+lifter's 32-bit target, proven jump tables, the whole-game comparison (12,058 runs, no difference),
+`FCOP_MEASURE`, V8's call depth.
+
+Open:
+- [ ] A measured play (`FCOP_MEASURE=1`): the real call depth and the heap's top.
+- [ ] Prove more jump tables: 38 functions cannot nest (compiling all of them: 38 s in V8).
+- [ ] Plan 2: the runtime for wasm32, threads (JSPI), the main menu, merging the game code in.
+      - Guest memory layout: a low or null guest access succeeds in linear memory (native faults).
+      - Loops closed by indirect jumps or tail calls have no countdown: check none spins.
+      - Addresses past linear memory (thunks) are never read: confirm.
+- [ ] Later: WebGL2, sound, videos, input, saves, comparing real play, the page, publishing, effects.
+- Known: an x87 add or multiply of two NaNs may keep the other NaN's payload than the machine code.
+- Minor: the 50,000-locals check does not count the parameter; `translate`'s refusal prints the expected
+  SHA-256 as if it were the file's and a failed run leaves older output; `heap_top` sits under `alloc`'s
+  comment; CI does not enable `translate`.
+

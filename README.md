@@ -1,5 +1,13 @@
 # future_rust_cop
 
+> [!IMPORTANT]
+> ## 🤖 Slopcoded with AI, from start to finish
+>
+> **The browser port in this repository was made with AI, from the first line to the last** (see [wasm/README.md](wasm/README.md)): it was written by an AI (Claude, through Claude Code),
+> with a human giving the directions and trying out the results. It was **slopcoded**: it was not written by hand and has not had a human code review.
+>
+> **Not this port's AI work:** the game, and the native Rust port it is built on (future_rust_cop and its authors).
+
 **Future Cop: L.A.P.D.** (1998) running natively on modern Windows, Linux and macOS, written in Rust.
 
 fcop takes the original game's program and recompiles it into native code when it starts,
