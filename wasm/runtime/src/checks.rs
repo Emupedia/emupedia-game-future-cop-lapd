@@ -18,6 +18,16 @@ pub fn smoke() -> u32 {
 }
 
 #[wasm_bindgen]
+pub fn frames() -> u32 {
+    platform::window::frames()
+}
+
+#[wasm_bindgen]
+pub fn dialog_open() -> bool {
+    platform::dialog::any_open()
+}
+
+#[wasm_bindgen]
 pub fn selftest_clock() -> f64 {
     fcop::web::hook_panics();
     fcop::web::clock_probe()

@@ -209,10 +209,27 @@ fn swap_interval(vsync: bool) -> SwapInterval {
     if vsync { SwapInterval::Wait(NonZeroU32::MIN) } else { SwapInterval::DontWait }
 }
 
-    #[cfg(not(target_arch = "wasm32"))]
 impl Gl {
+    /// WebGL2 on the page's canvas (as `new` sets it up, without a window or surface).
+    #[cfg(target_arch = "wasm32")]
+    pub fn from_canvas(canvas: &web_sys::HtmlCanvasElement) -> Result<Gl, String> {
+        use wasm_bindgen::JsCast;
+        let context = canvas.get_context("webgl2").ok().flatten().ok_or("no WebGL 2")?;
+        let context: web_sys::WebGl2RenderingContext = context.dyn_into().map_err(|_| "no WebGL 2")?;
+        let gl = glow::Context::from_webgl2_context(context);
+        let blit = compile(&gl, BLIT_VS, BLIT_FS);
+        let vao = unsafe { gl.create_vertex_array() }.map_err(|e| format!("GL vertex array: {e}"))?;
+        let frame = texture(&gl, false);
+        upload(&gl, frame, &vec![0; 640 * 480], 640, 480);
+        let overlay = texture(&gl, true);
+        let video = texture(&gl, true);
+        // (no V-Sync to set: the browser shows the canvas with its own frames)
+        Ok(Gl { gl, blit, vao, frame, overlay, has_overlay: false, menu_shell: None, menu_shell_active: false, menu_progress: None, menu_section: None, menu_stats_page: super::alternative_menu::StatsPage::CrimeWar, menu_hint: 0, raw_frame: None, stats: None, touch: None, video, video_size: None, shown: (frame, 640, 480, true, 1.0), vsync: false })
+    }
+
     /// Create the window with an OpenGL 3.3 context. `vsync` is passed in: the Linux start
     /// window (`fcop --splash`, a process of its own) has no game folder to read settings from.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn new(el: &ActiveEventLoop, attrs: WindowAttributes, vsync: bool) -> (Window, Gl) {
         let template = glutin::config::ConfigTemplateBuilder::new().with_alpha_size(8);
         // EGL: a config for ES 3 contexts (else creating the context fails with EGL_BAD_CONFIG)

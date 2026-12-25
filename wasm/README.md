@@ -10,8 +10,24 @@
 >
 > **Not this port's AI work:** the game, and the native Rust port it is built on (future_rust_cop and its authors).
 
-The port is being built in steps; the design and the plans are in `../docs/superpowers/`. So far there is
-the translator: there is no page yet.
+The port is being built in steps; the design and the plans are in `../docs/superpowers/`. So far the game
+starts in the browser and its main menu works with mouse and keyboard, with the data files fetched as the
+game opens them. Not yet: missions, sound, videos (each ends at once), gamepads, fullscreen, and keeping
+settings and saves between visits.
+
+## Building and playing it
+
+Needed: your US `FCopLAPD.exe` and game data (a folder holding `FCopLAPD/` and `Video/`), Rust with the
+`wasm32-unknown-unknown` target, Node 24, `wasm-bindgen-cli` 0.2.129 and binaryen 133 or newer
+(`wasm-merge`, on `PATH` or in the folder `BINARYEN` names).
+
+```sh
+FCOP_EXE=<FCopLAPD.exe> node wasm/build.mjs       # builds wasm/build/site
+node wasm/tools/serve.mjs --data <game folder>    # then open http://127.0.0.1:8410/
+```
+
+Chrome or Edge 137 or newer. The built site contains the game's program, so `wasm/build/` is not
+committed. The server only reads your folder and listens on this computer only.
 
 ## The translator
 
@@ -30,6 +46,16 @@ cargo test --release --features translate                  # every x86 test run 
 FCOP_EXE=<FCopLAPD.exe> cargo test --release --features translate --test game -- --ignored   # the whole game, function by function
 cargo test --release --features translate --test depth -- --ignored
 node --no-wasm-tier-up wasm/tools/depth.mjs <target dir>/tmp/depth   # how deep V8 lets the calls nest
+```
+
+The built site, with the exports the checks use:
+
+```sh
+node wasm/build.mjs --test                            # (FCOP_EXE as above)
+node --experimental-wasm-jspi wasm/test/boot.mjs      # loads and calls the translated game
+node --experimental-wasm-jspi wasm/test/threads.mjs   # paused threads; the clock while hidden
+node --experimental-wasm-jspi wasm/test/files.mjs     # fetching and writing files (made-up data)
+FCOP_DATA=<game folder> node wasm/test/menu.mjs       # the menu, in a hidden, muted Chrome (CHROME names it)
 ```
 
 `FCOP_MEASURE=1` makes the native game print, when it quits, how deep its calls nested and how far its heap grew.

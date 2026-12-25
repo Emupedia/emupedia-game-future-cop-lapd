@@ -1,0 +1,136 @@
+// A small Chrome driver over the DevTools protocol, without dependencies, for the checks:
+// headless (no window), muted, with a temporary folder of its own for the profile and Chrome's
+// temporary files, removed after. CHROME names the browser, else the usual places are tried.
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const { ProgramFiles, LOCALAPPDATA } = process.env;
+const PLACES = [
+	process.env.CHROME,
+	ProgramFiles && join(ProgramFiles, 'Google/Chrome/Application/chrome.exe'),
+	LOCALAPPDATA && join(LOCALAPPDATA, 'Google/Chrome/Application/chrome.exe'),
+	process.env['ProgramFiles(x86)'] && join(process.env['ProgramFiles(x86)'], 'Microsoft/Edge/Application/msedge.exe'),
+	'/usr/bin/google-chrome',
+	'/usr/bin/chromium',
+	'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+];
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export async function launch() {
+	const exe = PLACES.find((p) => p && existsSync(p));
+	if (!exe) throw new Error('no Chrome or Edge found: set CHROME');
+	const temp = await mkdtemp(join(tmpdir(), 'fcop-chrome-'));
+	const args = ['--headless=new', '--mute-audio', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${join(temp, 'profile')}`, '--remote-debugging-port=0', 'about:blank'];
+	const child = spawn(exe, args, { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, TEMP: temp, TMP: temp, TMPDIR: temp } });
+	const exited = new Promise((r) => child.once('exit', r));
+	const endpoint = await new Promise((resolve, reject) => {
+		let log = '';
+		child.stderr.on('data', (data) => {
+			log += data;
+			const found = log.match(/DevTools listening on (ws:\S+)/);
+			if (found) resolve(found[1]);
+		});
+		child.once('exit', () => reject(new Error(`the browser ended: ${log}`)));
+	});
+	const socket = new WebSocket(endpoint);
+	await new Promise((resolve, reject) => {
+		socket.onopen = resolve;
+		socket.onerror = reject;
+	});
+	let last = 0;
+	const answers = new Map();
+	const listeners = new Map(); // session -> handler of its events
+	socket.onmessage = ({ data }) => {
+		const message = JSON.parse(data);
+		if (message.id) {
+			const { resolve, reject } = answers.get(message.id);
+			answers.delete(message.id);
+			if (message.error) reject(new Error(`${message.error.message} ${message.error.data ?? ''}`));
+			else resolve(message.result);
+		} else {
+			listeners.get(message.sessionId)?.(message.method, message.params);
+		}
+	};
+	const send = (method, params = {}, sessionId) =>
+		new Promise((resolve, reject) => {
+			const id = ++last;
+			answers.set(id, { resolve, reject });
+			socket.send(JSON.stringify({ id, method, params, sessionId }));
+		});
+
+	async function page({ before } = {}) {
+		const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+		const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+		const to = (method, params) => send(method, params, sessionId);
+		const errors = [];
+		listeners.set(sessionId, (method, params) => {
+			if (method === 'Runtime.exceptionThrown') errors.push(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text);
+			if (method === 'Runtime.consoleAPICalled' && params.type === 'error') errors.push(params.args.map((a) => a.value ?? a.description).join(' '));
+			if (method === 'Log.entryAdded' && params.entry.level === 'error') errors.push(`${params.entry.text} ${params.entry.url ?? ''}`);
+		});
+		await to('Page.enable');
+		await to('Runtime.enable');
+		await to('Log.enable');
+		if (before) await to('Page.addScriptToEvaluateOnNewDocument', { source: before });
+		const { windowId } = await send('Browser.getWindowForTarget', { targetId });
+		const evaluate = async (expression) => {
+			const { result, exceptionDetails } = await to('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+			if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+			return result.value;
+		};
+		const until = async (expression, ms) => {
+			const end = Date.now() + ms;
+			for (;;) {
+				if (await evaluate(expression).catch(() => false)) return;
+				if (Date.now() > end) throw new Error(`not within ${ms} ms: ${expression}\npage errors: ${errors.join('\n')}`);
+				await sleep(100);
+			}
+		};
+		/** Where a point of the 640x480 picture is: it is shown as large as fits, and centred. */
+		const onPage = async (x, y) => {
+			const [w, h] = await evaluate('[document.getElementById("game").clientWidth, document.getElementById("game").clientHeight]');
+			const s = Math.min(w / 640, h / 480);
+			return { x: (w - 640 * s) / 2 + x * s, y: (h - 480 * s) / 2 + y * s };
+		};
+		const mouse = async (type, x, y, button = 'none') => to('Input.dispatchMouseEvent', { type, ...(await onPage(x, y)), button, clickCount: button === 'none' ? 0 : 1 });
+		return {
+			errors,
+			evaluate,
+			until,
+			sleep,
+			open: (url) => to('Page.navigate', { url }),
+			resize: (width, height, scale = 1) => to('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false }),
+			mouseToFrame: (x, y) => mouse('mouseMoved', x, y),
+			/** A left click on a point of the picture, the button held a moment. */
+			async click(x, y) {
+				await mouse('mouseMoved', x, y);
+				await mouse('mousePressed', x, y, 'left');
+				await sleep(100);
+				await mouse('mouseReleased', x, y, 'left');
+			},
+			/** Press and let go of a key: `code` as KeyboardEvent.code, with its Windows key code. */
+			async key(code, windowsVirtualKeyCode, key = code) {
+				await to('Input.dispatchKeyEvent', { type: 'keyDown', code, key, windowsVirtualKeyCode });
+				await sleep(100);
+				await to('Input.dispatchKeyEvent', { type: 'keyUp', code, key, windowsVirtualKeyCode });
+			},
+			screenshot: async () => (await to('Page.captureScreenshot', { format: 'png' })).data,
+			minimize: () => send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'minimized' } }),
+			restore: () => send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } }),
+		};
+	}
+
+	return {
+		page,
+		async close() {
+			await send('Browser.close').catch(() => child.kill());
+			await exited;
+			socket.close();
+			await rm(temp, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+		},
+	};
+}

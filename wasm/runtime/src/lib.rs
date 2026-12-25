@@ -4,7 +4,18 @@
 #[cfg(feature = "web-test")]
 mod checks;
 
+use fcop::platform::window;
 use wasm_bindgen::prelude::*;
+
+static EXE: &[u8] = include_bytes!(env!("FCOP_EXE"));
+static SLOTS: &[u8] = include_bytes!(concat!(env!("FCOP_GAME_DIR"), "/slots.bin"));
+
+/// The game. The page runs it as the first thread (`sched.js`), so it is a plain export: it
+/// pauses.
+#[unsafe(no_mangle)]
+pub extern "C" fn start() {
+    fcop::web::start(EXE, SLOTS);
+}
 
 /// The server's file list, before the game starts (`host::web::fs`); refused with what is missing.
 #[wasm_bindgen]
@@ -22,7 +33,47 @@ pub fn file_failed(id: u32) {
     fcop::host::web::fs::answer(id, None);
 }
 
-#[cfg(feature = "web-test")]
-static EXE: &[u8] = include_bytes!(env!("FCOP_EXE"));
-#[cfg(feature = "web-test")]
-static SLOTS: &[u8] = include_bytes!(concat!(env!("FCOP_GAME_DIR"), "/slots.bin"));
+#[wasm_bindgen]
+pub fn set_canvas(canvas: web_sys::HtmlCanvasElement) {
+    window::set_canvas(canvas);
+}
+
+#[wasm_bindgen]
+pub fn resize(width: u32, height: u32) {
+    window::resize(width, height);
+}
+
+#[wasm_bindgen]
+pub fn frame_shown() {
+    window::frame_shown();
+}
+
+#[wasm_bindgen]
+pub fn input_move(x: i32, y: i32) {
+    window::input_move(x, y);
+}
+
+#[wasm_bindgen]
+pub fn input_button(button: u8, down: bool) {
+    window::input_button(button, down);
+}
+
+#[wasm_bindgen]
+pub fn input_key(code: &str, down: bool, repeat: bool) {
+    window::input_key(code, down, repeat);
+}
+
+#[wasm_bindgen]
+pub fn input_char(c: u8) {
+    window::input_char(c);
+}
+
+#[wasm_bindgen]
+pub fn input_wheel(lines: i32) {
+    window::input_wheel(lines);
+}
+
+#[wasm_bindgen]
+pub fn input_focus(on: bool) {
+    window::input_focus(on);
+}

@@ -1081,7 +1081,9 @@ impl Glide {
     /// The depth attachment when the AO is on (made anew after the target or the samples
     /// changed: `drop_gbuffer`), none when it is off.
     fn gbuffer(&mut self, gl: &glow::Context) {
-        if !super::ao::depth_wanted() {
+        // WebGL2 has no multisampled textures, and glow cannot mask colour buffers one by one
+        // there: no depth attachment in the browser yet (missions there come next)
+        if cfg!(target_arch = "wasm32") || !super::ao::depth_wanted() {
             self.drop_gbuffer(gl);
             return;
         }

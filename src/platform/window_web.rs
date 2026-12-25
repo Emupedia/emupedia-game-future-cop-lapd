@@ -1,55 +1,172 @@
-//! The browser's window: the game draws on a canvas and the page hands it the input. What the
-//! desktop's `window.rs` offers the rest of the platform layer, under the same names.
-//!
-//! (Task 5 of the menu plan fills the parts that draw and take input.)
+//! The browser's window: the game draws on the page's canvas and the page hands it the input
+//! (`wasm/web/main.js`). What the desktop's `window.rs` offers the rest of the platform layer,
+//! under the same names. Everything runs on the one thread, so the state is in its variables; no
+//! borrow of it is held across a pause.
 
 use super::gl::Gl;
 pub use super::input::{Input, fit, overlay_span};
+use super::input::vk_of;
+use crate::host::sync::Signal;
+use crate::host::thread;
+use crate::host::time::Instant;
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::sync::Mutex;
 use std::time::Duration;
+use winit::keyboard::KeyCode;
+
+#[link(wasm_import_module = "./page.js")]
+unsafe extern "C" {
+    /// call `frame_shown` when the browser has shown what was drawn
+    fn request_frame();
+    /// hide the mouse pointer over the canvas, or show it
+    fn cursor(hidden: u32);
+}
 
 /// A video frame to show (0RGB pixels, w x h) or None.
 type VideoFrame = Option<(Vec<u32>, u32, u32)>;
 
-pub fn open(_title: &str) {
-    unimplemented!("the window is drawn by Task 5")
+struct Window {
+    canvas: web_sys::HtmlCanvasElement,
+    /// made when the game opens its window
+    gl: Option<Gl>,
 }
 
-pub fn pump(_wait: Duration) {
-    unimplemented!("the window is drawn by Task 5")
+thread_local! {
+    static WINDOW: RefCell<Option<Window>> = const { RefCell::new(None) };
+    static INPUT: RefCell<VecDeque<Input>> = const { RefCell::new(VecDeque::new()) };
+    static OVERLAY_SET: Cell<bool> = const { Cell::new(false) };
+    static FRAMES: Cell<u32> = const { Cell::new(0) };
+    static YIELDED: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+/// A picture was drawn that the browser has not shown yet.
+static AWAITING: Mutex<bool> = Mutex::new(false);
+static SHOWN: Signal = Signal::new();
+
+/// The page's canvas, before the game starts.
+pub fn set_canvas(canvas: web_sys::HtmlCanvasElement) {
+    WINDOW.with_borrow_mut(|w| *w = Some(Window { canvas, gl: None }));
+}
+
+fn with_window<R>(f: impl FnOnce(&mut Window) -> R) -> Option<R> {
+    WINDOW.with_borrow_mut(|w| w.as_mut().map(f))
+}
+
+pub fn open(_title: &str) {
+    with_window(|w| {
+        if w.gl.is_none() {
+            match Gl::from_canvas(&w.canvas) {
+                Ok(gl) => w.gl = Some(gl),
+                Err(e) => panic!("the canvas: {e}"),
+            }
+        }
+    });
+}
+
+fn draw(w: &mut Window) {
+    let (width, height) = (w.canvas.width(), w.canvas.height());
+    let Some(gl) = &mut w.gl else { return };
+    if width == 0 || height == 0 {
+        return;
+    }
+    gl.draw(width, height, false, false);
+    *AWAITING.lock().unwrap_or_else(|e| e.into_inner()) = true;
+}
+
+/// Wait for the browser to show what was drawn (a hidden page shows nothing: not for long), give
+/// the page its turn now and then, and wait up to `wait` as the desktop's event loop does.
+pub fn pump(wait: Duration) {
+    {
+        let mut awaiting = AWAITING.lock().unwrap_or_else(|e| e.into_inner());
+        if *awaiting {
+            unsafe { request_frame() };
+            let until = Instant::now() + Duration::from_millis(100);
+            while *awaiting {
+                let (again, late) = SHOWN.wait(&AWAITING, awaiting, Some(until));
+                awaiting = again;
+                if late {
+                    break;
+                }
+            }
+            *awaiting = false;
+            YIELDED.set(Some(Instant::now()));
+        }
+    }
+    if !wait.is_zero() {
+        thread::sleep(wait);
+        YIELDED.set(Some(Instant::now()));
+    } else if YIELDED.get().is_none_or(|t| t.elapsed() >= Duration::from_millis(8)) {
+        thread::yield_now();
+        YIELDED.set(Some(Instant::now()));
+    }
+}
+
+/// The browser has shown the picture (`request_frame`).
+pub fn frame_shown() {
+    *AWAITING.lock().unwrap_or_else(|e| e.into_inner()) = false;
+    SHOWN.notify_all();
 }
 
 pub fn next_input() -> Option<Input> {
-    None
+    INPUT.with_borrow_mut(|q| q.pop_front())
 }
 
-pub fn present(_pixels: &[u32], _w: u32, _h: u32) {
-    unimplemented!("the window is drawn by Task 5")
+pub fn present(pixels: &[u32], w: u32, h: u32) {
+    with_window(|window| {
+        if let Some(gl) = &mut window.gl {
+            gl.frame(pixels, w, h);
+            draw(window);
+            FRAMES.set(FRAMES.get() + 1);
+        }
+    });
 }
 
-pub fn with_gl<R>(_f: impl FnOnce(&mut Gl) -> R) -> Option<R> {
-    None
+pub fn with_gl<R>(f: impl FnOnce(&mut Gl) -> R) -> Option<R> {
+    with_window(|w| w.gl.as_mut().map(f)).flatten()
 }
 
-pub fn show_texture(_tex: glow::Texture, _w: u32, _h: u32, _gamma: f32) {
-    unimplemented!("missions come with the plan after the menu's")
+/// Show a texture something rendered (first row at the bottom), w x h, with a gamma.
+pub fn show_texture(tex: glow::Texture, w: u32, h: u32, gamma: f32) {
+    with_window(|window| {
+        if let Some(gl) = &mut window.gl {
+            super::stats::picture();
+            gl.shown = (tex, w, h, false, gamma);
+            draw(window);
+            FRAMES.set(FRAMES.get() + 1);
+        }
+    });
 }
 
-pub fn set_overlay(_overlay: Option<(Vec<u32>, u32, u32)>) {}
+/// The dialogs' layer over the picture.
+pub fn set_overlay(overlay: Option<(Vec<u32>, u32, u32)>) {
+    OVERLAY_SET.set(overlay.is_some());
+    with_window(|window| {
+        if let Some(gl) = &mut window.gl {
+            gl.overlay(overlay.as_ref().map(|(px, w, h)| (&px[..], *w, *h)));
+            draw(window);
+            FRAMES.set(FRAMES.get() + 1);
+        }
+    });
+}
 
+/// (no videos in the browser yet: `dshow` ends them at once)
 pub fn set_video(_frame: VideoFrame) {}
 
-pub fn hide_cursor(_hidden: bool) {}
+pub fn hide_cursor(hidden: bool) {
+    unsafe { cursor(hidden as u32) };
+}
 
 pub fn frame_size() -> (u32, u32) {
-    (640, 480)
+    with_window(|w| w.gl.as_ref().map(|g| (g.shown.1, g.shown.2))).flatten().unwrap_or((640, 480))
 }
 
 pub fn window_size() -> (u32, u32) {
-    (1280, 960)
+    with_window(|w| (w.canvas.width(), w.canvas.height())).filter(|&(w, h)| w > 0 && h > 0).unwrap_or((1280, 960))
 }
 
 pub fn display_modes() -> ((u32, u32), Vec<(u32, u32)>) {
-    ((1280, 960), Vec::new())
+    (window_size(), Vec::new())
 }
 
 pub fn refresh_hz() -> Option<f64> {
@@ -73,4 +190,81 @@ pub fn script_text() -> &'static str {
 
 pub fn key_name(_vk: u8, _scan: u8) -> Option<String> {
     None
+}
+
+// ---- what the page tells (between the game's threads' turns) -------------------------------------
+
+fn push(i: Input) {
+    INPUT.with_borrow_mut(|q| q.push_back(i));
+}
+
+/// The canvas has `w` x `h` pixels now.
+pub fn resize(w: u32, h: u32) {
+    with_window(|window| {
+        window.canvas.set_width(w);
+        window.canvas.set_height(h);
+        draw(window);
+    });
+}
+
+/// The mouse at canvas pixel (x, y): told to the game in its picture's pixels.
+pub fn input_move(x: i32, y: i32) {
+    let ((fw, fh), (ww, wh)) = (frame_size(), window_size());
+    let (ox, oy, s) = fit(fw, fh, ww, wh);
+    let x = ((x as f64 - ox) / s).clamp(0.0, fw as f64 - 1.0);
+    let y = ((y as f64 - oy) / s).clamp(0.0, fh as f64 - 1.0);
+    push(Input::Move(x as i32, y as i32));
+}
+
+/// 0 left, 1 right, 2 middle, 3 back, 4 forward.
+pub fn input_button(n: u8, down: bool) {
+    if n <= 4 {
+        push(Input::Button(n, down));
+    }
+}
+
+/// A key by its `KeyboardEvent.code`.
+pub fn input_key(code: &str, down: bool, repeat: bool) {
+    if let Some((vk, scan)) = key_code(code).and_then(vk_of) {
+        push(Input::Key { vk, scan, down, repeat });
+    }
+}
+
+pub fn input_char(c: u8) {
+    push(Input::Char(c));
+}
+
+pub fn input_wheel(lines: i32) {
+    if lines != 0 {
+        push(Input::Wheel(lines));
+    }
+}
+
+pub fn input_focus(on: bool) {
+    push(Input::Focus(on));
+}
+
+/// A DOM `KeyboardEvent.code` as winit's `KeyCode`: their names are the same.
+fn key_code(code: &str) -> Option<KeyCode> {
+    macro_rules! codes {
+        ($($k:ident)*) => {
+            match code {
+                $(stringify!($k) => Some(KeyCode::$k),)*
+                _ => None,
+            }
+        };
+    }
+    codes!(KeyA KeyB KeyC KeyD KeyE KeyF KeyG KeyH KeyI KeyJ KeyK KeyL KeyM KeyN KeyO KeyP KeyQ KeyR KeyS KeyT KeyU KeyV KeyW
+        KeyX KeyY KeyZ Digit0 Digit1 Digit2 Digit3 Digit4 Digit5 Digit6 Digit7 Digit8 Digit9 Numpad0 Numpad1 Numpad2 Numpad3
+        Numpad4 Numpad5 Numpad6 Numpad7 Numpad8 Numpad9 F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12 Escape Enter NumpadEnter Space
+        Tab Backspace ShiftLeft ShiftRight ControlLeft ControlRight AltLeft AltRight ArrowLeft ArrowUp ArrowRight ArrowDown
+        Insert Delete Home End PageUp PageDown NumpadAdd NumpadSubtract NumpadMultiply NumpadDivide NumpadDecimal Minus Equal
+        Comma Period Slash Semicolon Quote BracketLeft BracketRight Backslash Backquote Pause)
+}
+
+// ---- for the checks ------------------------------------------------------------------------------
+
+/// Pictures shown so far.
+pub fn frames() -> u32 {
+    FRAMES.get()
 }

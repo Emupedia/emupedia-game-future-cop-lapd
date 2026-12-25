@@ -1,0 +1,97 @@
+// The page: says what a browser lacks, loads the runtime, runs the game as the scheduler's first
+// thread and hands it the canvas, the input and the data files.
+const status = document.getElementById('status');
+const canvas = document.getElementById('game');
+const say = (text) => {
+	status.textContent = text;
+};
+
+async function play() {
+	const missing = [];
+	if (!('Suspending' in WebAssembly)) missing.push('pausable WebAssembly (JSPI)');
+	if (!document.createElement('canvas').getContext('webgl2')) missing.push('WebGL 2');
+	if (missing.length) return say(`This browser cannot run the game: it lacks ${missing.join(' and ')}. Try a current Chrome or Edge.`);
+	say('Loading the game…');
+	// (only now: these need what was just checked)
+	const [glue, { drive }, files, page] = await Promise.all([import('./fcop.js'), import('./sched.js'), import('./files.js'), import('./page.js')]);
+	const ex = await glue.default();
+	const list = await fetch('data/manifest.json', { cache: 'no-store' });
+	if (!list.ok) throw new Error(`data/manifest.json: HTTP ${list.status}`);
+	files.configure({ memory: ex.memory, arrived: glue.file_arrived, failed: glue.file_failed });
+	glue.set_manifest(await list.text());
+	canvas.getContext('webgl2', { alpha: false, antialias: false });
+	glue.set_canvas(canvas);
+	const scheduler = drive(ex);
+	page.whenShown(glue.frame_shown);
+	page.whenExited(() => {
+		scheduler.stop();
+		say('The game has ended. Reload the page to play again.');
+	});
+	events(glue, scheduler);
+	// (for the checks: only test builds have these)
+	if (glue.frames) window.fcop = { frames: glue.frames, dialog: glue.dialog_open };
+	say('');
+	await scheduler.run('start');
+}
+
+/** The canvas's size, the mouse, the keys, the focus and whether the page is in sight. */
+function events(game, scheduler) {
+	const size = () => {
+		const scale = window.devicePixelRatio || 1;
+		game.resize(Math.max(1, Math.round(canvas.clientWidth * scale)), Math.max(1, Math.round(canvas.clientHeight * scale)));
+	};
+	new ResizeObserver(size).observe(canvas);
+	// (a move to a screen of another scale changes the pixels, not the size)
+	window.addEventListener('resize', size);
+	size();
+
+	const at = (event) => {
+		const box = canvas.getBoundingClientRect();
+		return [Math.round((event.clientX - box.left) * (canvas.width / box.width)), Math.round((event.clientY - box.top) * (canvas.height / box.height))];
+	};
+	// the DOM's buttons (left, middle, right, back, forward) as the game's (left, right, middle, ...)
+	const BUTTONS = [0, 2, 1, 3, 4];
+	canvas.addEventListener('mousemove', (event) => game.input_move(...at(event)));
+	canvas.addEventListener('mousedown', (event) => {
+		event.preventDefault();
+		game.input_move(...at(event));
+		game.input_button(BUTTONS[event.button] ?? 0, true);
+	});
+	window.addEventListener('mouseup', (event) => game.input_button(BUTTONS[event.button] ?? 0, false));
+	canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+	canvas.addEventListener(
+		'wheel',
+		(event) => {
+			event.preventDefault();
+			game.input_wheel(-Math.sign(event.deltaY) * Math.max(1, Math.round(Math.abs(event.deltaY) / 100)));
+		},
+		{ passive: false },
+	);
+
+	// the keys the browser keeps: reload, full screen, its tools, tabs
+	const browsers = (event) => ['F5', 'F11', 'F12'].includes(event.code) || ((event.ctrlKey || event.metaKey) && ['KeyR', 'KeyL', 'KeyT', 'KeyN', 'KeyW'].includes(event.code));
+	// what a key types, as Windows sends it in WM_CHAR
+	const TYPED = { Enter: 13, Backspace: 8, Tab: 9, Escape: 27 };
+	window.addEventListener('keydown', (event) => {
+		if (browsers(event)) return;
+		event.preventDefault();
+		game.input_key(event.code, true, event.repeat);
+		const typed = event.key.length === 1 && !event.ctrlKey && !event.metaKey ? event.key.charCodeAt(0) : TYPED[event.key];
+		if (typed !== undefined && typed < 256) game.input_char(typed);
+	});
+	window.addEventListener('keyup', (event) => {
+		if (browsers(event)) return;
+		event.preventDefault();
+		game.input_key(event.code, false, false);
+	});
+
+	window.addEventListener('focus', () => game.input_focus(true));
+	window.addEventListener('blur', () => game.input_focus(false));
+	document.addEventListener('visibilitychange', () => scheduler.hidden(document.hidden));
+	if (document.hidden) scheduler.hidden(true);
+}
+
+play().catch((error) => {
+	console.error(error);
+	say(`The game stopped: ${error?.message ?? error}`);
+});

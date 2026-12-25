@@ -1,6 +1,7 @@
 //! The browser build's start: the dispatch table of the translated game, then the game as on
 //! the desktop (`wasm/runtime` is the crate the page loads).
 
+use crate::image::Image;
 use crate::rt::{Cpu, DISPATCH, Dispatch};
 
 #[cfg(feature = "web-test")]
@@ -25,6 +26,16 @@ pub fn clock_probe() -> f64 {
 extern "C" fn enter(cpu: *mut Cpu, f: *const u8) {
     let f: extern "C" fn(*mut Cpu) = unsafe { std::mem::transmute(f) };
     f(cpu)
+}
+
+/// The game, as `main` runs it on the desktop, with the page's file list and canvas given: the
+/// page runs this as the first thread.
+pub fn start(exe: &[u8], slots: &[u8]) {
+    hook_panics();
+    install(slots);
+    let img = Image::from_bytes(exe.to_vec()).expect("the built-in EXE");
+    let code = crate::platform::run_game(&img, "/data/FCopLAPD".into());
+    crate::platform::kernel32::terminate(code);
 }
 
 /// Fill the dispatch table from the translator's `slots.bin` (`translate::slot_table`); the game

@@ -69,4 +69,5 @@ const server = createServer(async (request, response) => {
 		refuse(404);
 	}
 });
-server.listen(port, '127.0.0.1', () => console.log(`http://127.0.0.1:${port}/`));
+// (port 0: any free one, and this says which)
+server.listen(port, '127.0.0.1', () => console.log(`http://127.0.0.1:${server.address().port}/`));
