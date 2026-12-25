@@ -91,7 +91,7 @@ fn tables(c: &mut Cpu) -> u32 {
             m.wr32(a + SIZE * p + 4 * i, m.rd32(xbox + 4 * i));
         }
     }
-    if !game_dir().join(FILE).exists() {
+    if !crate::host::fs::exists(&game_dir().join(FILE)) {
         for p in 0..2 {
             write_secondary_defaults(a, p);
         }
@@ -129,7 +129,7 @@ pub fn select_secondary(secondary: bool) {
 
 /// Read gamepad.txt into `table` (lines the game cannot read keep the default).
 fn load(c: &mut Cpu, table: u32, file: &str) {
-    let Ok(text) = std::fs::read_to_string(game_dir().join(file)) else { return };
+    let Ok(text) = crate::host::fs::read_to_string(game_dir().join(file)) else { return };
     let buf = alloc(0x80);
     for (k, line) in text.lines().enumerate() {
         let Some((p, i)) = transform::line_slot(k) else { break };
@@ -161,7 +161,7 @@ fn save(c: &mut Cpu, table: u32, file: &str) {
         }
     }
     out += &transform::lines(c, table);
-    if let Err(e) = std::fs::write(game_dir().join(file), out) {
+    if let Err(e) = crate::host::fs::write(game_dir().join(file), out) {
         log!("warn: cannot save {file}: {e}");
     }
 }

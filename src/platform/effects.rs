@@ -181,8 +181,8 @@ pub fn census(rec: Record, rect: [u32; 4], blend: (u32, u32), colour: [u8; 4], c
     let rgba: Vec<u8> = px.chunks(3).flat_map(|c| [c[0], c[1], c[2], if c == [0, 0, 0] { 0 } else { 255 }]).collect();
     let dir = super::hd::folder().join("effects");
     let write = || -> Result<(), String> {
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let f = std::io::BufWriter::new(std::fs::File::create(dir.join(format!("{name}.png"))).map_err(|e| e.to_string())?);
+        crate::host::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let f = std::io::BufWriter::new(crate::host::fs::File::create(dir.join(format!("{name}.png"))).map_err(|e| e.to_string())?);
         let mut e = png::Encoder::new(f, w, h);
         e.set_color(png::ColorType::Rgba);
         e.set_depth(png::BitDepth::Eight);

@@ -32,18 +32,18 @@ fn log() -> bool {
 fn discover(game: &Path, ps1_enabled: bool) -> Vec<Track> {
     let mut tracks = Vec::new();
     let mut seen = HashSet::new();
-    let missions = std::fs::read_dir(game).ok().and_then(|entries| {
-        entries.flatten().map(|e| e.path()).find(|p| p.is_dir() && p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("missions")))
+    let missions = crate::host::fs::read_dir(game).ok().and_then(|entries| {
+        entries.flatten().map(|e| e.path()).find(|p| crate::host::fs::is_dir(p) && p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("missions")))
     });
     if let Some(missions) = missions {
-        let mut files: Vec<_> = std::fs::read_dir(missions).into_iter().flatten().flatten().map(|e| e.path())
-            .filter(|p| p.is_file() && p.extension().is_none()).collect();
+        let mut files: Vec<_> = crate::host::fs::read_dir(missions).into_iter().flatten().flatten().map(|e| e.path())
+            .filter(|p| crate::host::fs::is_file(p) && p.extension().is_none()).collect();
         files.sort_by_key(|p| {
             let name = p.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
             (name.contains("joke"), name)
         });
         for path in files {
-            let Ok(data) = std::fs::read(&path) else { continue };
+            let Ok(data) = crate::host::fs::read(&path) else { continue };
             let mission = path.file_name().unwrap_or_default().to_string_lossy();
             for (i, samples) in crate::mission::streams(&data).music.into_iter().enumerate() {
                 if samples.len() < 2 || !seen.insert(Sha256::digest(&samples)) {
@@ -57,7 +57,7 @@ fn discover(game: &Path, ps1_enabled: bool) -> Vec<Track> {
     }
     if ps1_enabled {
         let path = game.parent().unwrap_or(game).join(crate::setup::PS1).join(crate::ps1::FILE);
-        if let Some(frames) = std::fs::read(path).ok().and_then(|file| crate::ps1::menu_music(&file)).filter(|f| !f.is_empty()) {
+        if let Some(frames) = crate::host::fs::read(path).ok().and_then(|file| crate::ps1::menu_music(&file)).filter(|f| !f.is_empty()) {
             tracks.push(Track { name: "PlayStation menu".into(), frames: Arc::new(frames), rate: crate::ps1::RATE, default_enabled: true });
         }
     }

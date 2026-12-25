@@ -17,7 +17,7 @@ use std::sync::OnceLock;
 use crate::host::time::Instant;
 
 struct Log {
-    file: std::fs::File,
+    file: crate::host::fs::File,
     start: Option<Instant>,
     last: Option<(Instant, f64)>,
     /// what the render block being drawn shows: (clock, shown game time, in between)
@@ -28,7 +28,7 @@ fn log() -> Option<&'static Mutex<Log>> {
     static LOG: OnceLock<Option<Mutex<Log>>> = OnceLock::new();
     LOG.get_or_init(|| {
         let path = std::env::var_os("FCOP_FRAMELOG").filter(|v| !v.is_empty() && v != "0")?;
-        let mut file = match std::fs::File::create(&path) {
+        let mut file = match crate::host::fs::File::create(&path) {
             Ok(f) => f,
             Err(e) => {
                 eprintln!("FCOP_FRAMELOG: cannot write {}: {e}", std::path::Path::new(&path).display());

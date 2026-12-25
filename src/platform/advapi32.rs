@@ -52,7 +52,7 @@ impl Registry {
         // the installer created the game's key and chose the renderer: Glide (ours, on OpenGL)
         let k = self.key_mut(FCOP_KEY);
         k.insert("Group".into(), (REG_SZ, b"3Dfx\0".to_vec()));
-        if let Ok(text) = std::fs::read_to_string(game_dir().join("registry.txt")) {
+        if let Ok(text) = crate::host::fs::read_to_string(game_dir().join("registry.txt")) {
             let mut cur = None;
             for line in text.lines().map(str::trim) {
                 if let Some(p) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
@@ -94,7 +94,7 @@ impl Registry {
             }
             out += "\n";
         }
-        if let Err(e) = std::fs::write(game_dir().join("registry.txt"), out) {
+        if let Err(e) = crate::host::fs::write(game_dir().join("registry.txt"), out) {
             log!("warn: cannot save registry.txt: {e}");
         }
     }

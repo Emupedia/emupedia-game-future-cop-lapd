@@ -121,7 +121,7 @@ struct Tracker {
 
 impl Tracker {
     fn load(dir: &Path) -> Self {
-        match std::fs::read(dir.join(FILE)) {
+        match crate::host::fs::read(dir.join(FILE)) {
             Ok(bytes) => match serde_json::from_slice::<Stats>(&bytes) {
                 Ok(stats) if stats.version == VERSION => Self { stats, writable: true },
                 _ => {
@@ -140,8 +140,8 @@ impl Tracker {
     fn save(&self, dir: &Path) -> std::io::Result<()> {
         let bytes = serde_json::to_vec_pretty(&self.stats).map_err(std::io::Error::other)?;
         let temporary = dir.join(TEMP);
-        std::fs::write(&temporary, bytes)?;
-        std::fs::rename(&temporary, dir.join(FILE))
+        crate::host::fs::write(&temporary, bytes)?;
+        crate::host::fs::rename(&temporary, dir.join(FILE))
     }
 }
 

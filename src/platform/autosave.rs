@@ -39,7 +39,7 @@ fn restore_progress(progress: &mut [u8], payload: &[u8]) {
 
 fn restore() {
     let path = game_dir().join("autosave.cfg");
-    match std::fs::read(&path) {
+    match crate::host::fs::read(&path) {
         Ok(data) => {
             if let Some(payload) = decode(&data) {
                 restore_progress(mem().slice(PROGRESS.at(), SIZE), payload);
@@ -61,7 +61,7 @@ fn save() {
     data.extend_from_slice(&checksum(&payload).to_le_bytes());
     let temp = game_dir().join("autosave.tmp");
     let path = game_dir().join("autosave.cfg");
-    match std::fs::write(&temp, data).and_then(|()| std::fs::rename(&temp, &path)) {
+    match crate::host::fs::write(&temp, data).and_then(|()| crate::host::fs::rename(&temp, &path)) {
         Ok(()) => log!("autosave: saved {}", path.display()),
         Err(e) => log!("warn: cannot write {}: {e}", path.display()),
     }

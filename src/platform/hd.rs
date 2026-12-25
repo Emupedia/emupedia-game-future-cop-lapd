@@ -63,10 +63,10 @@ fn index() -> &'static Index {
 
 /// PNGs below `dir` whose names end in a 16-digit hex hash.
 fn scan(dir: &Path, files: &mut HashMap<u64, PathBuf>) {
-    let Ok(d) = std::fs::read_dir(dir) else { return };
+    let Ok(d) = crate::host::fs::read_dir(dir) else { return };
     for e in d.flatten() {
         let p = e.path();
-        if p.is_dir() {
+        if crate::host::fs::is_dir(&p) {
             // the originals, and pictures (`crate::export`)
             if !["dump", "pieces"].iter().any(|d| e.file_name().eq_ignore_ascii_case(d)) {
                 scan(&p, files);
@@ -85,7 +85,7 @@ fn scan(dir: &Path, files: &mut HashMap<u64, PathBuf>) {
 }
 
 fn png_size(p: &Path) -> Option<(u32, u32)> {
-    let f = std::io::BufReader::new(std::fs::File::open(p).ok()?);
+    let f = std::io::BufReader::new(crate::host::fs::File::open(p).ok()?);
     let r = png::Decoder::new(f).read_info().ok()?;
     let i = r.info();
     Some((i.width, i.height))
@@ -137,7 +137,7 @@ pub fn find(key: u64, w: u32, h: u32, original: &[u8]) -> Option<Arc<Image>> {
 
 /// A PNG as RGBA8.
 pub fn load(path: &Path) -> Result<Image, String> {
-    let f = std::io::BufReader::new(std::fs::File::open(path).map_err(|e| e.to_string())?);
+    let f = std::io::BufReader::new(crate::host::fs::File::open(path).map_err(|e| e.to_string())?);
     let mut d = png::Decoder::new(f);
     d.set_transformations(png::Transformations::normalize_to_color8());
     let mut r = d.read_info().map_err(|e| e.to_string())?;
@@ -204,12 +204,12 @@ pub fn dump(key: u64, w: u32, h: u32, rgba: &[u8]) {
     }
     let dir = folder().join("dump");
     let path = dir.join(format!("{key:016x}.png"));
-    if path.exists() {
+    if crate::host::fs::exists(&path) {
         return;
     }
     let write = || -> Result<(), String> {
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let f = std::io::BufWriter::new(std::fs::File::create(&path).map_err(|e| e.to_string())?);
+        crate::host::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let f = std::io::BufWriter::new(crate::host::fs::File::create(&path).map_err(|e| e.to_string())?);
         let mut e = png::Encoder::new(f, w, h);
         e.set_color(png::ColorType::Rgba);
         e.set_depth(png::BitDepth::Eight);

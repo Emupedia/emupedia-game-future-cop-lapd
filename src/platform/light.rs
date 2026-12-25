@@ -169,17 +169,17 @@ pub fn set_ps_colors(on: bool) {
 fn recoloured_pages() -> &'static HashSet<u64> {
     static PAGES: OnceLock<HashSet<u64>> = OnceLock::new();
     PAGES.get_or_init(|| {
-        let file = std::fs::read_dir(super::game_dir())
+        let file = crate::host::fs::read_dir(super::game_dir())
             .into_iter()
             .flatten()
             .flatten()
             .find(|e| e.file_name().eq_ignore_ascii_case("missions"))
-            .and_then(|d| std::fs::read_dir(d.path()).ok())
+            .and_then(|d| crate::host::fs::read_dir(d.path()).ok())
             .into_iter()
             .flatten()
             .flatten()
             .find(|e| e.file_name().eq_ignore_ascii_case(RECOLOURED));
-        let Some(data) = file.and_then(|f| std::fs::read(f.path()).ok()) else { return HashSet::new() };
+        let Some(data) = file.and_then(|f| crate::host::fs::read(f.path()).ok()) else { return HashSet::new() };
         crate::mission::load(&data)
             .pages
             .values()

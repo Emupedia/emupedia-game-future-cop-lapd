@@ -20,7 +20,7 @@ const ERROR_INVALID_HANDLE: u32 = 6;
 // ---- kernel objects -----------------------------------------------------------------------------
 
 pub enum Obj {
-    File(Arc<Mutex<std::fs::File>>),
+    File(Arc<Mutex<crate::host::fs::File>>),
     /// standard input/output/error (-10, -11, -12)
     Std(u32),
     Event { manual: bool, set: bool },
@@ -915,7 +915,7 @@ fn create_file(c: &mut Cpu) -> u32 {
     let (name, access, disp) = (cstr(arg(c, 0)), arg(c, 1), arg(c, 4));
     let path = host_path(&name);
     let write = access & 0x4000_0000 != 0;
-    let mut o = std::fs::OpenOptions::new();
+    let mut o = crate::host::fs::OpenOptions::new();
     o.read(access & 0x8000_0000 != 0 || !write).write(write);
     match disp {
         1 => o.create_new(true),
@@ -944,7 +944,7 @@ fn create_file(c: &mut Cpu) -> u32 {
     }
 }
 
-fn file_of(h: u32) -> Option<Arc<Mutex<std::fs::File>>> {
+fn file_of(h: u32) -> Option<Arc<Mutex<crate::host::fs::File>>> {
     match objects().map.get(&h) {
         Some(Obj::File(f)) => Some(f.clone()),
         _ => None,

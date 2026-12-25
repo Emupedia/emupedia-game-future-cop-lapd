@@ -1,5 +1,6 @@
 //! The browser's side of `host`.
 
+pub mod fs;
 pub mod thread;
 
 #[link(wasm_import_module = "./page.js")]

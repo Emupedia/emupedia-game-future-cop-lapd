@@ -756,7 +756,7 @@ fn host_path_in(root: &Path, parts: &[&str]) -> PathBuf {
         if k == 0 && part.eq_ignore_ascii_case("FCopLAPD") {
             continue;
         }
-        let found = std::fs::read_dir(&p)
+        let found = crate::host::fs::read_dir(&p)
             .ok()
             .and_then(|d| d.flatten().map(|e| e.file_name()).find(|n| n.to_string_lossy().eq_ignore_ascii_case(part)));
         match found {
@@ -774,13 +774,13 @@ pub fn host_path(guest: &str) -> PathBuf {
     let g = if guest.len() >= 2 && guest.as_bytes()[1] == b':' { &guest[2..] } else { guest };
     let parts: Vec<&str> = g.split(['\\', '/']).filter(|s| !s.is_empty() && *s != ".").collect();
     let p = host_path_in(game_dir(), &parts);
-    if p.exists() {
+    if crate::host::fs::exists(&p) {
         return p;
     }
     match game_dir().parent() {
         Some(up) => {
             let q = host_path_in(up, &parts);
-            if q.exists() { q } else { p }
+            if crate::host::fs::exists(&q) { q } else { p }
         }
         None => p,
     }
@@ -945,7 +945,7 @@ pub fn load_game(img: &Image, game_dir: PathBuf) -> Cpu {
         // calls per function, every second: "second address calls [name]" lines
         crate::host::thread::spawn(move || {
             use std::io::Write;
-            let mut out = std::io::BufWriter::new(std::fs::File::create(path).expect("FCOP_COUNT file"));
+            let mut out = std::io::BufWriter::new(crate::host::fs::File::create(path).expect("FCOP_COUNT file"));
             for sec in 1.. {
                 crate::host::thread::sleep(std::time::Duration::from_secs(1));
                 for (k, n) in rt::COUNTS.iter().enumerate() {

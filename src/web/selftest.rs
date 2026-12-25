@@ -99,3 +99,23 @@ pub fn hidden() {
 pub fn guest_ms() -> f64 {
     *lock(&GUEST_MS)
 }
+
+/// Reading and writing what a made-up file list has (`wasm/test/files.mjs`).
+pub fn files() -> String {
+    use crate::host::fs;
+    use std::path::Path;
+    let root = Path::new("/data/FCopLAPD");
+    let yes = |b: bool| if b { "yes" } else { "no" };
+    // (the game's paths differ in case from the CD's)
+    let read = fs::read_to_string(root.join("missions/m2c")).unwrap_or_else(|e| e.to_string());
+    let listed: Vec<String> = fs::read_dir(root.join("MISSIONS"))
+        .map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
+        .unwrap_or_default();
+    let missing = fs::exists(&root.join("nope")) || fs::File::open(root.join("nope")).is_ok();
+    let gone = fs::read(root.join("Missions/GONE")).is_ok();
+    let written = fs::write(root.join("registry.txt"), "a=1").is_ok()
+        && fs::read_to_string(root.join("REGISTRY.TXT")).is_ok_and(|t| t == "a=1")
+        && fs::is_file(&root.join("registry.txt"))
+        && fs::is_dir(&root.join("Missions"));
+    format!("read {read}; listed {}; missing {}; gone {}; written back {}", listed.join(" "), yes(missing), yes(gone), yes(written))
+}

@@ -128,7 +128,7 @@ pub fn compile(gl: &glow::Context, vs: &str, fs: &str) -> glow::Program {
                 let mut h = std::collections::hash_map::DefaultHasher::new();
                 src.hash(&mut h);
                 let ext = if kind == glow::VERTEX_SHADER { "vert" } else { "frag" };
-                let _ = std::fs::write(std::path::Path::new(&dir).join(format!("{:016x}.{ext}", h.finish())), &src);
+                let _ = crate::host::fs::write(std::path::Path::new(&dir).join(format!("{:016x}.{ext}", h.finish())), &src);
             }
             gl.shader_source(s, &format!("{GLSL}{src}"));
             gl.compile_shader(s);

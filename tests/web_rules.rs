@@ -45,3 +45,9 @@ fn the_clock_comes_from_host() {
 fn threads_come_from_host() {
     forbid("threads", |l| ["std::thread::spawn", "std::thread::sleep", "std::thread::Builder", "std::thread::yield_now"].iter().any(|s| l.contains(s)));
 }
+
+#[test]
+fn files_come_from_host() {
+    // (a path's `exists` and the like find nothing in a browser)
+    forbid("files", |l| ["std::fs", ".exists()", ".is_dir()", ".is_file()"].iter().any(|s| l.contains(s)));
+}

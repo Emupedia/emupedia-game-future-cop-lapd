@@ -791,7 +791,7 @@ fn play_sound(c: &mut Cpu) -> u32 {
     } else if flags & SND_MEMORY != 0 {
         Some((s, 1 << 24))
     } else if flags & SND_FILENAME != 0 {
-        std::fs::read(host_path(&cstr(s))).ok().map(|b| {
+        crate::host::fs::read(host_path(&cstr(s))).ok().map(|b| {
             let p = alloc(b.len() as u32);
             mem().slice(p, b.len()).copy_from_slice(&b);
             (p, b.len() as u32)

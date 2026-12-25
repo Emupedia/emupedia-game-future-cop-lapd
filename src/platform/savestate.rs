@@ -150,7 +150,7 @@ pub fn save(c: &mut Cpu) {
     let memory = MemoryCopy::take();
     let write = || -> std::io::Result<()> {
         let tmp = path().with_extension("tmp");
-        let mut w = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
+        let mut w = std::io::BufWriter::new(crate::host::fs::File::create(&tmp)?);
         w.write_all(MAGIC)?;
         let m = mission();
         w32(&mut w, m.len() as u32)?;
@@ -181,7 +181,7 @@ pub fn save(c: &mut Cpu) {
         }
         memory.write(&mut w)?;
         w.into_inner().map_err(|e| e.into_error())?.sync_all()?;
-        std::fs::rename(&tmp, path())
+        crate::host::fs::rename(&tmp, path())
     };
     match write() {
         Ok(()) => log!("savestate: saved {} MB to {} in {} ms", memory.bytes() >> 20, path().display(), t.elapsed().as_millis()),
@@ -192,7 +192,7 @@ pub fn save(c: &mut Cpu) {
 pub fn load(c: &mut Cpu) {
     let t = crate::host::time::Instant::now();
     let mut read = || -> std::io::Result<Result<(), String>> {
-        let mut r = std::io::BufReader::new(std::fs::File::open(path())?);
+        let mut r = std::io::BufReader::new(crate::host::fs::File::open(path())?);
         let mut magic = [0; 8];
         r.read_exact(&mut magic)?;
         let v3 = &magic == MAGIC;

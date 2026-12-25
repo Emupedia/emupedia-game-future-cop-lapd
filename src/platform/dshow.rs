@@ -233,7 +233,7 @@ fn type_info_count(c: &mut Cpu) -> u32 {
 fn render_file(c: &mut Cpu) -> u32 {
     let name = wide_str(arg(c, 1));
     let path = host_path(&name);
-    let data = match std::fs::read(&path) {
+    let data = match crate::host::fs::read(&path) {
         Ok(d) => d,
         Err(e) => {
             log!("warn: video {name}: {} ({e})", path.display());

@@ -95,6 +95,31 @@ pub mod sync {
     }
 }
 
+/// Files. In the browser: the data the server has, and what the game writes (kept in memory).
+/// A path's `exists`, `is_dir` and `is_file` are functions here (`std`'s methods find nothing in
+/// a browser).
+pub mod fs {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub use std::fs::{File, OpenOptions, create_dir_all, read, read_dir, read_to_string, remove_file, rename, write};
+    #[cfg(target_arch = "wasm32")]
+    pub use super::web::fs::{File, OpenOptions, create_dir_all, exists, is_dir, is_file, read, read_dir, read_to_string, remove_file, rename, write};
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn exists(p: &std::path::Path) -> bool {
+        p.exists()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn is_dir(p: &std::path::Path) -> bool {
+        p.is_dir()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn is_file(p: &std::path::Path) -> bool {
+        p.is_file()
+    }
+}
+
 pub mod sched;
 pub mod tree;
 #[cfg(target_arch = "wasm32")]

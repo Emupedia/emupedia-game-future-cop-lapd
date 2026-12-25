@@ -38,6 +38,20 @@ pub fn selftest_result() -> String {
     RESULT.lock().unwrap().clone()
 }
 
+static FILES: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+#[unsafe(no_mangle)]
+pub extern "C" fn selftest_files() {
+    fcop::web::hook_panics();
+    let result = fcop::web::selftest::files();
+    *FILES.lock().unwrap() = result;
+}
+
+#[wasm_bindgen]
+pub fn selftest_files_result() -> String {
+    FILES.lock().unwrap().clone()
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn selftest_hidden() {
     fcop::web::selftest::hidden();

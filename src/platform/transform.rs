@@ -125,7 +125,7 @@ fn map_pan(player: u32, bits: u32) -> u32 {
 /// its two extra lines, else from the chosen profiles.
 pub fn controls_default(c: &mut Cpu) {
     call_original(c, CONTROLS_DEFAULT.at());
-    let text = std::fs::read_to_string(game_dir().join(FILE)).unwrap_or_default();
+    let text = crate::host::fs::read_to_string(game_dir().join(FILE)).unwrap_or_default();
     let lines: Vec<&str> = text.lines().collect();
     let m = mem();
     for p in 0..2 {
@@ -205,12 +205,12 @@ pub fn append_to_controls(c: &mut Cpu) {
     let extra = lines(c, BINDINGS.at());
     c.r = registers;
     let path = game_dir().join(FILE);
-    let Ok(mut text) = std::fs::read_to_string(&path) else { return };
+    let Ok(mut text) = crate::host::fs::read_to_string(&path) else { return };
     if !text.is_empty() && !text.ends_with('\n') {
         text += "\r\n";
     }
     text += &extra;
-    if let Err(e) = std::fs::write(&path, text) {
+    if let Err(e) = crate::host::fs::write(&path, text) {
         log!("warn: cannot save {FILE}: {e}");
     }
 }

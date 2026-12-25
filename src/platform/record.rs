@@ -125,7 +125,7 @@ impl Recorder {
 }
 
 struct File {
-    file: std::fs::File,
+    file: crate::host::fs::File,
     path: String,
     rec: Recorder,
 }
@@ -133,7 +133,7 @@ struct File {
 static RECORD: std::sync::LazyLock<Mutex<Option<File>>> = std::sync::LazyLock::new(|| {
     Mutex::new((|| {
         let path = std::env::var("FCOP_RECORD").ok().filter(|p| !p.is_empty())?;
-        let file = std::fs::File::create(&path).map_err(|e| log!("FCOP_RECORD: cannot write {path}: {e}")).ok()?;
+        let file = crate::host::fs::File::create(&path).map_err(|e| log!("FCOP_RECORD: cannot write {path}: {e}")).ok()?;
         log!("FCOP_RECORD: the input goes to {path} (F11: a mark with a picture; play it with FCOP_INPUT=@{path})");
         Some(File { file, path, rec: Recorder::default() })
     })())
