@@ -10,5 +10,6 @@ pub mod time {
     pub use web_time::{Instant, SystemTime, UNIX_EPOCH};
 }
 
+pub mod sched;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
