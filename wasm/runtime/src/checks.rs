@@ -38,6 +38,11 @@ pub fn audio_peak() -> f32 {
 }
 
 #[wasm_bindgen]
+pub fn animation_blends() -> u32 {
+    platform::anim::blends()
+}
+
+#[wasm_bindgen]
 pub fn dialog_open() -> bool {
     platform::dialog::any_open()
 }

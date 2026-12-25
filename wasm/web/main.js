@@ -51,7 +51,7 @@ async function play() {
 	const measured = displayHz().then(glue.set_display_hz);
 	await Promise.race([measured, new Promise((done) => setTimeout(done, 1000))]);
 	// (for the checks: only test builds have these)
-	if (glue.frames) window.fcop = { frames: glue.frames, dialog: glue.dialog_open, depth: glue.depth_buffer, audio: glue.audio_callbacks, peak: glue.audio_peak };
+	if (glue.frames) window.fcop = { frames: glue.frames, dialog: glue.dialog_open, depth: glue.depth_buffer, audio: glue.audio_callbacks, peak: glue.audio_peak, blends: glue.animation_blends };
 	say('');
 	await scheduler.run('start');
 }

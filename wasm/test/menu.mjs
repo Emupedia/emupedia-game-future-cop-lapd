@@ -156,6 +156,36 @@ try {
 	});
 	assert.deepEqual(page.errors, [], 'no errors in the page');
 
+	await part('animations at the original frame rate', async () => {
+		// models change pose in steps of several frames: blended between, at 37.5 frames a second too
+		const walking = await browser.page();
+		await walking.resize(1280, 960);
+		await walking.open(url);
+		await walking.until('window.fcop?.frames() > 0', 90_000);
+		await walking.sleep(12_000);
+		await walking.click(...PREFERENCES);
+		await walking.until('fcop.dialog()', 10_000);
+		await walking.click(418, 323); // "Frame Rate"
+		await walking.sleep(800);
+		await walking.click(418, 337); // "Original"
+		await walking.sleep(500);
+		await walking.click(160, 428); // "Ok"
+		await walking.until('!fcop.dialog()', 10_000);
+		await walking.click(484, 303);
+		await walking.until('fcop.depth()', 60_000);
+		await walking.sleep(5000);
+		const count = () => walking.evaluate('[fcop.blends(), fcop.frames(), performance.now()]');
+		const walk = (type) => walking.evaluate(`window.dispatchEvent(new KeyboardEvent('${type}', { code: 'ArrowUp', key: 'ArrowUp' }))`);
+		const [blends, frames, at] = await count();
+		await walk('keydown');
+		await walking.sleep(4000);
+		await walk('keyup');
+		const [after, later, then] = await count();
+		const rate = (later - frames) / ((then - at) / 1000);
+		assert(rate > 34 && rate < 41, `at the original rate (${rate.toFixed(1)} pictures a second)`);
+		assert(after - blends > 100, `the walking robot is drawn between its poses (${after - blends} blended models)`);
+	});
+
 	await part('Precinct Assault', async () => {
 		// Precinct Assault from a fresh page, the mouse moving while it loads
 		const assault = await browser.page();

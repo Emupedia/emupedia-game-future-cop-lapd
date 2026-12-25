@@ -1,8 +1,8 @@
 //! Smooth model animations (issue #65). The game animates models by a frame number in their
 //! draw record (+0x48, i16), changed by the logic every few game frames (37.5 a second or
-//! fewer): with pictures in between (`fps.rs`) the actors glide, but their limbs still move in
-//! steps. Here each record's pose is blended between its last two animation frames, as
-//! Quake's models are, by the game time the picture shows (`fps::shown_time`).
+//! fewer), so their limbs move in steps, at the game's own 37.5 pictures a second too. Here
+//! each record's pose is blended between its last two animation frames, as Quake's models are,
+//! by the game time the picture shows (`picture_time`).
 //!
 //! The two kinds of animated models (model_visible 0x4280f0, model_draw_polygons 0x4284b0):
 //! - Not in parts: a vertex list per frame, [[model +0x1c] + 4 + 4 * frame] (u32 count, then
@@ -21,8 +21,7 @@
 //! starts without a blend.
 //!
 //! REG_DWORD `AnimationInterpolation` (default on), `FCOP_ANIM=0/1`; in the Advanced Graphics
-//! dialog. Only with the higher frame rates (pictures between frames). `FCOP_ANIM_LOG=1` logs
-//! how often frames change.
+//! dialog. `FCOP_ANIM_LOG=1` logs how often frames change.
 
 use super::light::Setting;
 use super::{fps, mem};
@@ -191,12 +190,18 @@ fn blend_list(a: u32, b: u32, f: f64, out: u32) -> bool {
     true
 }
 
+/// The game time the picture being drawn shows: an earlier one when pictures are drawn in
+/// between (`fps.rs`), else the game's own frame's.
+fn picture_time() -> Option<f64> {
+    fps::shown_time().or_else(|| fps::own_frame().then(fps::game_time))
+}
+
 /// model_draw 0x4280a0(record, flags, mode).
 pub fn model_draw(c: &mut Cpu) {
     let m = mem();
     let record = m.rd32(c.r[ESP] + 4);
     let model = if record != 0 { m.rd32(record) } else { 0 };
-    let Some(s) = (model != 0 && enabled()).then(fps::shown_time).flatten() else {
+    let Some(s) = (model != 0 && enabled()).then(picture_time).flatten() else {
         call_original(c, MODEL_DRAW.at());
         return;
     };
@@ -234,6 +239,13 @@ pub fn model_draw(c: &mut Cpu) {
         m.wr32(at, old);
     }
     m.wr16(record + 0x48, frame as u16);
+}
+
+/// For the browser's checks: models drawn in a blended pose so far.
+#[cfg(all(target_arch = "wasm32", feature = "web-test"))]
+pub fn blends() -> u32 {
+    let b = BLENDED.lock().unwrap();
+    b[0] + b[1]
 }
 
 /// The parts' matrices 0x428380 writes (0x30 bytes a part): 3x3 in 16.16, then the place.
