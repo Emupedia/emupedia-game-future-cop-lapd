@@ -10,6 +10,8 @@ use wasm_encoder::{CodeSection, ConstExpr, ElementSection, Elements, EntityType,
 pub(super) struct Written {
     pub wasm: Vec<u8>,
     pub max_locals: usize,
+    /// each function's locals, by position
+    pub locals: Vec<usize>,
     /// positions of the functions whose blocks could not be nested
     pub tangled: Vec<u32>,
 }
@@ -58,7 +60,7 @@ pub(super) fn write(lifted: &Lifted, opts: &Options) -> Result<Written, Failure>
     let ix = Indices { guest_type, guest_base: opts.guest_base };
     let mut functions = FunctionSection::new();
     let mut codes = CodeSection::new();
-    let (mut max_locals, mut tangled) = (0, Vec::new());
+    let (mut max_locals, mut tangled, mut locals) = (0, Vec::new(), Vec::new());
     for (position, f) in lifted.funcs.iter().enumerate() {
         let position = position as u32;
         let body = emit::body(f, &ix).map_err(|what| Failure::Unhandled(position, what))?;
@@ -66,6 +68,7 @@ pub(super) fn write(lifted: &Lifted, opts: &Options) -> Result<Written, Failure>
             return Err(Failure::TooManyLocals(position, body.locals));
         }
         max_locals = max_locals.max(body.locals);
+        locals.push(body.locals);
         if body.tangled {
             tangled.push(position);
         }
@@ -92,5 +95,5 @@ pub(super) fn write(lifted: &Lifted, opts: &Options) -> Result<Written, Failure>
     elements.active(None, &ConstExpr::i32_const(opts.table_base as i32), Elements::Functions(Cow::Borrowed(&list)));
     let mut module = Module::new();
     module.section(&type_section).section(&imports).section(&functions).section(&exports).section(&elements).section(&codes);
-    Ok(Written { wasm: module.finish(), max_locals, tangled })
+    Ok(Written { wasm: module.finish(), max_locals, locals, tangled })
 }

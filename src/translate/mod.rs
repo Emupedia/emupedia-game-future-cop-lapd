@@ -223,6 +223,9 @@ pub struct Report {
     /// functions whose blocks could not be nested
     pub tangled: Vec<u32>,
     pub max_locals: usize,
+    /// each guest function's locals: what a frame costs in the engine's first compiler, about
+    /// 4 bytes each (a hooked function's is its original's)
+    pub locals: BTreeMap<u32, usize>,
     pub missing: BTreeMap<String, usize>,
 }
 
@@ -280,6 +283,10 @@ fn translate_here(prog: &Program, smc: &Smc, code: &mut Code, hooks: &[u32], opt
         proven: prog.fns.values().map(|f| f.proven.len()).sum(),
         tangled: written.tangled.iter().map(|&p| address[p as usize]).collect(),
         max_locals: written.max_locals,
+        locals: lifted.slot_of.iter().map(|(&a, &p)| {
+            let p = lifted.hooked.iter().find(|h| h.0 == a).map_or(p, |h| h.1);
+            (a, written.locals[p as usize])
+        }).collect(),
         missing: lifted.missing,
     };
     let slot = |position: u32| opts.table_base + position;

@@ -191,3 +191,12 @@ fn a_long_function_translates_from_a_small_stack() {
     let worker = std::thread::Builder::new().stack_size(1 << 20).spawn(|| translated(&[("long", long as Snippet)], &[], &options()).map(|t| t.report.max_locals)).unwrap();
     assert!(worker.join().unwrap().is_ok());
 }
+
+#[test]
+fn the_report_gives_each_functions_locals() {
+    let t = translated(&[("big", big as Snippet), ("hooked", hooked)], &[], &options()).unwrap();
+    assert_eq!(t.report.locals.len(), 2);
+    assert_eq!(t.report.locals[&TEXT], t.report.max_locals);
+    let second = *t.report.locals.keys().nth(1).unwrap();
+    assert!(t.report.locals[&TEXT] > t.report.locals[&second]);
+}

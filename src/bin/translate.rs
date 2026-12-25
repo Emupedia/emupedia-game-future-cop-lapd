@@ -41,7 +41,8 @@ fn run(exe: &Path, out: &Path) -> Result<(), String> {
         return Err(format!("instructions not supported: {:?}", t.report.missing));
     }
     std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
-    for (name, bytes) in [("game.wasm", t.wasm.clone()), ("game.json", description(&t)), ("report.txt", report(&t).into_bytes())] {
+    let locals: String = t.report.locals.iter().map(|(a, n)| format!("{a:#x} {n}\n")).collect();
+    for (name, bytes) in [("game.wasm", t.wasm.clone()), ("game.json", description(&t)), ("report.txt", report(&t).into_bytes()), ("locals.txt", locals.into_bytes())] {
         std::fs::write(out.join(name), bytes).map_err(|e| format!("{name}: {e}"))?;
     }
     print!("{}", report(&t));

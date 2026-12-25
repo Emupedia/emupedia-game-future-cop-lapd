@@ -269,17 +269,22 @@ Each step ends with something that can be seen.
 
 ## Risks, the largest first
 
-1. **The engine's call stack.** Guest calls nest on it. The native build gives the game's main
-   thread 256 MB (`main.rs`); a browser fixes the size, far smaller, also for a paused stack,
-   and a page cannot raise it. Functions with thousands of locals make large frames. Not
-   measured. If it does not fit, the writer has to reuse locals to shrink frames, so it is
-   measured in step 1.
-2. Pausing guest threads together with Rust's in-memory stack and the platform's locks: the
+1. Pausing guest threads together with Rust's in-memory stack and the platform's locks: the
    least explored part; step 2 settles it.
+2. **Functions that cannot nest.** With the jump-table proof of step 1, 38 functions still run
+   as a loop over their blocks (slower, and costly to compile: forced to compile everything, V8
+   takes 38 s, against 3 s with 14 such functions). A browser compiles a function when it is
+   first called, so such a call may stall. Prove more forms of range check early in step 2.
 3. The renderer on WebGL2.
-4. The size of the guest's memory arena.
+4. The size of the guest's memory arena: from a measured play (`FCOP_MEASURE=1`).
 5. Speed in a real mission: only small loops are measured.
 6. Merging the game code into the runtime is untested.
+7. **The engine's call stack**, measured in step 1 and small for now. In V8's first compiler a
+   frame takes about 4 bytes per local; the page's stack and a paused one are both about 1 MB
+   (1,700 nested calls of a 128-local function, 59 of a 4,124-local one; the optimising
+   compiler allows about 33,000). The game's functions have a median of 217 locals, at most
+   23,486; its heaviest chain of direct calls would take 178 KB. Calls through pointers are not
+   counted, so a measured play confirms it. No reuse of locals for now.
 
 ## Decisions for the user
 
