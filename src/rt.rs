@@ -47,7 +47,11 @@ impl Cpu {
 /// The guest's 4 GB address space: guest address `a` is `base + a`, so game pointers stay
 /// 32-bit on any host. One more page is reserved behind it: an access at 0xffffffff runs
 /// past 4 GB (a CPU would wrap around to 0) but stays inside the reservation.
+#[cfg(not(target_arch = "wasm32"))]
 pub const GUEST_SPAN: usize = (1 << 32) + 0x1000;
+/// In the browser the guest is a part of linear memory (`layout`).
+#[cfg(target_arch = "wasm32")]
+pub const GUEST_SPAN: usize = layout::GUEST_SPAN as usize;
 
 pub struct Memory {
     pub base: *mut u8,
@@ -107,11 +111,25 @@ impl Memory {
             );
             if p == libc::MAP_FAILED { std::ptr::null_mut() } else { p as *mut u8 }
         };
+        #[cfg(target_arch = "wasm32")]
+        let base = {
+            let _ = at;
+            layout::GUEST_BASE as usize as *mut u8
+        };
         base
+    }
+
+    /// In the browser the guest's span is there already. Above it are only values (the thunks,
+    /// the return marker), never read as memory.
+    #[cfg(target_arch = "wasm32")]
+    pub fn map(&self, lo: u32, hi: u32) {
+        let span = GUEST_SPAN as u64;
+        assert!(lo as u64 >= span || hi as u64 <= span, "guest memory {lo:#x}..{hi:#x} does not fit");
     }
 
     /// Make guest addresses [lo, hi) readable and writable (whole host pages: 16 KB on Apple
     /// Silicon, where mprotect refuses 4 KB steps, and on Android, where newer devices have them).
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn map(&self, lo: u32, hi: u32) {
         const PAGE: u64 = if cfg!(any(all(target_vendor = "apple", target_arch = "aarch64"), target_os = "android")) { 0x4000 } else { 0x1000 };
         let (lo, hi) = (lo & !(PAGE as u32 - 1), (hi as u64 + PAGE - 1) & !(PAGE - 1));
@@ -127,25 +145,41 @@ impl Memory {
         assert!(ok, "cannot map guest memory {lo:#x}..{hi:#x}");
     }
 
+    /// The browser has no guard pages: a test build checks that the host stays inside the
+    /// guest, where an address past it would be the runtime's own memory.
+    #[inline]
+    fn check(a: u32, n: usize) {
+        #[cfg(all(target_arch = "wasm32", any(feature = "web-test", debug_assertions)))]
+        assert!(a as usize + n <= GUEST_SPAN, "guest memory {a:#x}+{n} is outside the guest");
+        let _ = (a, n);
+    }
+
     pub fn slice(&self, a: u32, n: usize) -> &mut [u8] {
+        Self::check(a, n);
         unsafe { std::slice::from_raw_parts_mut(self.base.add(a as usize), n) }
     }
     pub fn rd8(&self, a: u32) -> u8 {
+        Self::check(a, 1);
         unsafe { *self.base.add(a as usize) }
     }
     pub fn wr8(&self, a: u32, v: u8) {
+        Self::check(a, 1);
         unsafe { *self.base.add(a as usize) = v }
     }
     pub fn rd16(&self, a: u32) -> u16 {
+        Self::check(a, 2);
         unsafe { (self.base.add(a as usize) as *const u16).read_unaligned() }
     }
     pub fn wr16(&self, a: u32, v: u16) {
+        Self::check(a, 2);
         unsafe { (self.base.add(a as usize) as *mut u16).write_unaligned(v) }
     }
     pub fn rd32(&self, a: u32) -> u32 {
+        Self::check(a, 4);
         unsafe { (self.base.add(a as usize) as *const u32).read_unaligned() }
     }
     pub fn wr32(&self, a: u32, v: u32) {
+        Self::check(a, 4);
         unsafe { (self.base.add(a as usize) as *mut u32).write_unaligned(v) }
     }
 }
@@ -173,6 +207,7 @@ fn die(msg: String) -> ! {
 
 /// The function to run for a guest address: a recompiled function, or the foreign stub,
 /// which passes the address on to `rt_foreign`.
+#[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn rt_lookup(cpu: *mut Cpu, addr: u32) -> *const u8 {
     let d = DISPATCH.get().expect("dispatch table not set");
     match d.table.binary_search_by_key(&addr, |e| e.0) {
@@ -186,7 +221,16 @@ pub extern "C" fn rt_lookup(cpu: *mut Cpu, addr: u32) -> *const u8 {
 
 /// Nonzero while a guest thread waits for its turn (see `platform`): generated code checks it
 /// at loop heads and calls `rt_yield`, so a thread spinning on a flag lets the others run.
+#[cfg_attr(target_arch = "wasm32", unsafe(export_name = "rt_poll"))]
 pub static POLL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// In the browser nothing runs beside a spinning loop to raise `POLL`: loop heads also count
+/// this word down and call `rt_yield` when it is used up.
+#[cfg(target_arch = "wasm32")]
+#[unsafe(export_name = "rt_countdown")]
+pub static COUNTDOWN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(LOOPS_PER_YIELD);
+#[cfg(target_arch = "wasm32")]
+pub const LOOPS_PER_YIELD: u32 = 200_000;
 
 /// `FCOP_COUNT=<file>`: every function entry counts its calls here (index: address - the
 /// code's start); the platform layer writes them to the file every second.
@@ -262,6 +306,7 @@ pub fn set_yield(f: fn()) {
     let _ = YIELD.set(f);
 }
 
+#[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn rt_yield(_cpu: *mut Cpu) {
     if let Some(f) = YIELD.get() {
         f()
@@ -269,6 +314,7 @@ pub extern "C" fn rt_yield(_cpu: *mut Cpu) {
 }
 
 /// What a hooked function's recompiled entry calls.
+#[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn rt_hook(cpu: *mut Cpu, index: u32) {
     let d = DISPATCH.get().expect("dispatch table not set");
     (d.hooks[index as usize].1)(unsafe { &mut *cpu });
@@ -324,21 +370,25 @@ fn event(cpu: &mut Cpu, e: Event) {
     }
 }
 
+#[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn rt_foreign(cpu: *mut Cpu) {
     let cpu = unsafe { &mut *cpu };
     event(cpu, Event::Foreign(cpu.foreign))
 }
 
 /// After this the generated code returns (with `stop` set by a handler, all the way out).
+#[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn rt_unimpl(cpu: *mut Cpu, addr: u32) {
     event(unsafe { &mut *cpu }, Event::Unimpl(addr))
 }
 
 /// After this the generated code returns, like `rt_unimpl`.
+#[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn rt_trap(cpu: *mut Cpu, addr: u32, kind: u32) {
     event(unsafe { &mut *cpu }, Event::Trap(addr, kind))
 }
 
+#[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn rt_cpuid(cpu: *mut Cpu) {
     let c = unsafe { &mut *cpu };
     // a plain Pentium with FPU, TSC and MMX
@@ -348,6 +398,7 @@ pub extern "C" fn rt_cpuid(cpu: *mut Cpu) {
     }
 }
 
+#[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn rt_rdtsc(cpu: *mut Cpu) {
     static START: OnceLock<std::time::Instant> = OnceLock::new();
     let t = START.get_or_init(std::time::Instant::now).elapsed().as_nanos() as u64;
@@ -358,6 +409,7 @@ pub extern "C" fn rt_rdtsc(cpu: *mut Cpu) {
 
 /// String instructions: `op` = kind | size << 4 | rep << 8 (kind: 0 movs, 1 stos, 2 lods,
 /// 3 scas, 4 cmps; rep: 0 none, 1 rep/repe, 2 repne).
+#[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn rt_string(cpu: *mut Cpu, op: u32) {
     let c = unsafe { &mut *cpu };
     let (kind, size, rep) = (op & 15, (op >> 4) & 15, op >> 8);
@@ -548,6 +600,7 @@ pub fn f64_to_f80(v: f64) -> [u8; 10] {
 }
 
 /// x87 operations that are rare or need libm; `op` is an `X87`.
+#[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn rt_x87(cpu: *mut Cpu, op: u32, addr: u32) {
     let c = unsafe { &mut *cpu };
     let Some(&op) = X87_OPS.get(op as usize) else { die(format!("rt_x87: unknown operation {op}")) };
@@ -658,6 +711,7 @@ pub enum FpuOp {
 /// 64 is taken as 53) in its rounding mode. The renderer runs with 0xc7f: 24 bits,
 /// truncating. The result is computed together with the sign of its rounding error, so
 /// rounding it again gives what the FPU gives in one step.
+#[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn rt_fpu_round(op: u32, x: f64, y: f64, cw: u32) -> f64 {
     let sign = |e: f64| if e > 0.0 { 1 } else if e < 0.0 { -1 } else { 0 };
     let (s, err) = match op {

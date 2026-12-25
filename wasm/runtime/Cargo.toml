@@ -1,0 +1,24 @@
+[package]
+name = "fcop-web"
+version = "0.1.0"
+edition = "2024"
+description = "Future Cop in the browser: what the page loads (built by wasm/build.mjs)"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+fcop = { path = "../.." }
+wasm-bindgen = "=0.2.129"
+
+[features]
+# exports for the checks in wasm/test, never in the published site
+web-test = ["fcop/web-test"]
+
+# as the root's (a workspace of its own does not take its patches)
+[patch.crates-io]
+gilrs-core = { path = "../../vendor/gilrs-core" }
+
+[workspace]

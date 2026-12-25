@@ -30,6 +30,7 @@ pub mod gamepad;
 pub mod gdi32;
 pub mod gl;
 pub mod glide;
+pub mod input;
 pub mod gpu;
 pub mod hd;
 pub mod anim;
@@ -56,6 +57,8 @@ pub mod transform;
 pub mod walk;
 pub mod walker;
 pub mod wide;
+// the browser draws on a canvas and gets its input from the page
+#[cfg_attr(target_arch = "wasm32", path = "window_web.rs")]
 pub mod window;
 pub mod zbuffer;
 
@@ -74,7 +77,11 @@ pub const STACK_LO: u32 = 0x0010_0000;
 pub const STACK_HI: u32 = 0x0040_0000;
 pub const IMAGE_BASE: u32 = 0x0040_0000;
 const ARENA_LO: u32 = 0x0100_0000;
+#[cfg(not(target_arch = "wasm32"))]
 const ARENA_HI: u32 = 0x4000_0000;
+// the browser's guest is smaller, and `anim`'s scratch ends it
+#[cfg(target_arch = "wasm32")]
+const ARENA_HI: u32 = anim::SCRATCH;
 const THUNK_LO: u32 = 0x7f00_0000;
 const THUNK_N: u32 = 0x4000;
 /// return address of host calls into guest code (never jumped to: `ret` returns to the host)
@@ -826,6 +833,8 @@ pub const HOOKS: &[(crate::ver::Us, crate::rt::Hook)] = &[
 /// allocations take the place.
 pub fn reserve_memory() -> &'static Memory {
     let m = MEM.get_or_init(Memory::reserve_fixed);
+    // (the browser build's code was translated with the base it runs at)
+    #[cfg(not(target_arch = "wasm32"))]
     if m.base as usize == crate::rt::FIXED_BASE {
         crate::lift::FIXED_BASE.store(m.base as u64, std::sync::atomic::Ordering::Relaxed);
     } else {
@@ -837,6 +846,19 @@ pub fn reserve_memory() -> &'static Memory {
 /// Load the EXE into a new guest address space, bind its imports, and run it on this thread
 /// (which needs a large stack: guest calls nest on it). Returns the exit code.
 pub fn run_game(img: &Image, game_dir: PathBuf) -> u32 {
+    let mut c = load_game(img, game_dir);
+    let m = mem();
+    turn_take();
+    c.r[ESP] -= 4;
+    m.wr32(c.r[ESP], RET_MAGIC);
+    rt::run(&mut c, img.entry);
+    turn_give();
+    c.r[EAX]
+}
+
+/// Everything before the program's entry runs: the EXE in guest memory, its imports bound, the
+/// platform set up. Returns the main thread's CPU.
+pub fn load_game(img: &Image, game_dir: PathBuf) -> Cpu {
     let _ = GAME_DIR.set(game_dir);
     let m = reserve_memory();
     m.map(IMAGE_BASE, IMAGE_BASE + 0x1000);
@@ -912,12 +934,7 @@ pub fn run_game(img: &Image, game_dir: PathBuf) -> u32 {
     let mut c = Cpu::new(m);
     c.fs_base = TIB;
     c.r[ESP] = STACK_HI - 64;
-    turn_take();
-    c.r[ESP] -= 4;
-    m.wr32(c.r[ESP], RET_MAGIC);
-    rt::run(&mut c, img.entry);
-    turn_give();
-    c.r[EAX]
+    c
 }
 
 /// C `printf` formatting with 32-bit arguments (`arg(k)` is the k-th one): flags, width,

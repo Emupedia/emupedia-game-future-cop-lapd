@@ -10,6 +10,7 @@ pub mod export;
 pub mod icon;
 pub mod image;
 pub mod iso;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod jit;
 pub mod launcher;
 pub mod lift;
@@ -22,7 +23,10 @@ pub mod setup;
 pub mod smc;
 pub mod sounds;
 pub mod splash;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod start;
 #[cfg(feature = "translate")]
 pub mod translate;
 pub mod ver;
+#[cfg(target_arch = "wasm32")]
+pub mod web;

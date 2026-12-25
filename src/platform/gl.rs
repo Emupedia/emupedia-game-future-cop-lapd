@@ -3,33 +3,50 @@
 //! something else rendered (the Glide scene); a video and the dialog overlay go on top.
 
 use glow::HasContext;
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 use glutin::context::GlProfile;
+#[cfg(not(target_arch = "wasm32"))]
 use glutin::context::{ContextApi, ContextAttributesBuilder, NotCurrentGlContext, PossiblyCurrentContext, PossiblyCurrentGlContext, Version};
+#[cfg(not(target_arch = "wasm32"))]
 use glutin::config::GlConfig;
+#[cfg(not(target_arch = "wasm32"))]
 use glutin::display::{GetGlDisplay, GlDisplay};
+#[cfg(not(target_arch = "wasm32"))]
 use glutin::surface::{GlSurface, Surface, SwapInterval, WindowSurface};
+#[cfg(not(target_arch = "wasm32"))]
 use glutin_winit::GlWindow;
+#[cfg(not(target_arch = "wasm32"))]
 use raw_window_handle::HasWindowHandle;
+#[cfg(not(target_arch = "wasm32"))]
 use std::num::NonZeroU32;
+#[cfg(not(target_arch = "wasm32"))]
 use winit::event_loop::ActiveEventLoop;
+#[cfg(not(target_arch = "wasm32"))]
 use winit::window::{Window, WindowAttributes};
 
 /// GLSL for desktop OpenGL 3.3 core, on Android OpenGL ES 3.2 (types without a default
 /// precision given one; `noperspective` is taken out in `compile`: every vertex has w = 1, so
 /// it changes nothing).
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
 pub const GLSL: &str = "#version 330 core\n";
 #[cfg(target_os = "android")]
 pub const GLSL: &str = "#version 320 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n\
     precision highp sampler2DArray;\nprecision highp sampler2DShadow;\nprecision highp sampler2DMS;\n";
 
+/// WebGL2's GLSL ES 3.00 (no multisampled textures: the effects need more, later).
+#[cfg(target_arch = "wasm32")]
+pub const GLSL: &str = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n\
+    precision highp sampler2DArray;\nprecision highp sampler2DShadow;\n";
+
 pub struct Gl {
     pub gl: glow::Context,
     /// None while Android has taken the window away (the app in the background: `suspend`)
+    #[cfg(not(target_arch = "wasm32"))]
     surface: Option<Surface<WindowSurface>>,
+    #[cfg(not(target_arch = "wasm32"))]
     context: PossiblyCurrentContext,
     /// for a new surface at `resume`
+    #[cfg(not(target_arch = "wasm32"))]
     config: glutin::config::Config,
     blit: glow::Program,
     vao: glow::VertexArray,
@@ -104,7 +121,7 @@ pub fn compile(gl: &glow::Context, vs: &str, fs: &str) -> glow::Program {
         let p = gl.create_program().expect("GL program");
         for (kind, src) in [(glow::VERTEX_SHADER, vs), (glow::FRAGMENT_SHADER, fs)] {
             let s = gl.create_shader(kind).expect("GL shader");
-            let src = if cfg!(target_os = "android") { src.replace("noperspective ", "") } else { src.to_string() };
+            let src = if cfg!(any(target_os = "android", target_arch = "wasm32")) { src.replace("noperspective ", "") } else { src.to_string() };
             // FCOP_SHADER_DUMP=<folder>: every shader as compiled (to check them against GLSL ES)
             if let Some(dir) = std::env::var_os("FCOP_SHADER_DUMP") {
                 use std::hash::{Hash, Hasher};
@@ -187,10 +204,12 @@ void main() {
 }
 "#;
 
+#[cfg(not(target_arch = "wasm32"))]
 fn swap_interval(vsync: bool) -> SwapInterval {
     if vsync { SwapInterval::Wait(NonZeroU32::MIN) } else { SwapInterval::DontWait }
 }
 
+    #[cfg(not(target_arch = "wasm32"))]
 impl Gl {
     /// Create the window with an OpenGL 3.3 context. `vsync` is passed in: the Linux start
     /// window (`fcop --splash`, a process of its own) has no game folder to read settings from.
@@ -359,18 +378,22 @@ impl Gl {
     /// V-Sync: the swap waits for the screen's next refresh.
     pub fn set_vsync(&mut self, on: bool) {
         self.vsync = on;
-        let Some(surface) = &self.surface else { return };
-        if let Err(e) = surface.set_swap_interval(&self.context, swap_interval(on)) {
-            super::log!("warn: V-Sync {}: {e}", if on { "on" } else { "off" });
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(surface) = &self.surface {
+            if let Err(e) = surface.set_swap_interval(&self.context, swap_interval(on)) {
+                super::log!("warn: V-Sync {}: {e}", if on { "on" } else { "off" });
+            }
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn resize(&self, w: u32, h: u32) {
         if let (Some(s), Some(w), Some(h)) = (&self.surface, NonZeroU32::new(w), NonZeroU32::new(h)) {
             s.resize(&self.context, w, h);
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     /// Android took the window's surface away (the app went into the background): the EGL
     /// surface goes too. The context and everything in it stay; nothing is drawn until `resume`.
     pub fn suspend(&mut self) {
@@ -380,6 +403,7 @@ impl Gl {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     /// A new surface on the window's new one (Android, back from the background).
     pub fn resume(&mut self, win: &Window) {
         if self.surface.is_some() {
@@ -397,6 +421,7 @@ impl Gl {
         self.resize(size.width, size.height);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     /// There is a surface to draw into.
     pub fn has_surface(&self) -> bool {
         self.surface.is_some()
@@ -407,6 +432,7 @@ impl Gl {
     /// (passed in, as `new`'s V-Sync: the start window has no settings).
     pub fn draw(&mut self, w: u32, h: u32, shot: bool, stats: bool) -> Option<(Vec<u32>, u32, u32)> {
         // (Android, in the background: nothing to draw into)
+        #[cfg(not(target_arch = "wasm32"))]
         self.surface.as_ref()?;
         let stats = stats.then(super::stats::pixels);
         let gl = &self.gl;
@@ -516,6 +542,8 @@ impl Gl {
         if let Some(new) = stats {
             self.draw_stats(new, w, h);
         }
+        // (a canvas shows what was drawn when the page gets its turn)
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(s) = &self.surface {
             let _ = s.swap_buffers(&self.context);
         }

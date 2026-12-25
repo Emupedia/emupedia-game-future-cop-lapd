@@ -17,3 +17,5 @@ game_files_us/
 /android/jniLibs/
 # the translator's output, made from the player's EXE: never committed
 /wasm/build/
+# the browser build's own workspace
+/wasm/runtime/target/

@@ -47,7 +47,11 @@ pub fn set_enabled(on: bool) {
 
 /// Guest memory of ours for the blended vertex and normal lists (mapped at start; beside the
 /// thunks, not in the game's heap: savestates compare its blocks).
+#[cfg(not(target_arch = "wasm32"))]
 pub const SCRATCH: u32 = 0x7e00_0000;
+/// (the browser build's guest ends before that: the end of its span)
+#[cfg(target_arch = "wasm32")]
+pub const SCRATCH: u32 = crate::rt::layout::GUEST_SPAN - SCRATCH_SIZE;
 pub const SCRATCH_SIZE: u32 = 0x4_0000;
 /// The most vertices (or normals) a blended list may have: two lists fit.
 const MAX_POINTS: u32 = (SCRATCH_SIZE / 2 - 4) / 8;

@@ -33,7 +33,11 @@ fn le32(d: &[u8], o: usize) -> u32 {
 
 impl Image {
     pub fn load(path: &Path) -> std::io::Result<Image> {
-        let data = std::fs::read(path)?;
+        Image::from_bytes(std::fs::read(path)?)
+    }
+
+    /// The EXE's bytes as a file has them (the browser build has them built in).
+    pub fn from_bytes(data: Vec<u8>) -> std::io::Result<Image> {
         // the addresses we know are those of the US version: where they are in this one
         if let Some(v) = crate::ver::of_exe(&data) {
             crate::ver::select(v);
