@@ -177,3 +177,17 @@ fn the_switch_runs_alike() {
         g.call(0, &[n]);
     }
 }
+
+fn long(a: &mut CodeAssembler) -> Result<(), IcedError> {
+    for _ in 0..5_000 {
+        a.inc(eax)?;
+    }
+    a.ret()?;
+    Ok(())
+}
+
+#[test]
+fn a_long_function_translates_from_a_small_stack() {
+    let worker = std::thread::Builder::new().stack_size(1 << 20).spawn(|| translated(&[("long", long as Snippet)], &[], &options()).map(|t| t.report.max_locals)).unwrap();
+    assert!(worker.join().unwrap().is_ok());
+}

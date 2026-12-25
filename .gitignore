@@ -15,3 +15,5 @@ game_files_us/
 /launcher/target/
 /android/target/
 /android/jniLibs/
+# the translator's output, made from the player's EXE: never committed
+/wasm/build/

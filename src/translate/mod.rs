@@ -243,6 +243,14 @@ impl std::fmt::Display for Error {
 
 /// The whole program as a WebAssembly module; `hooks` are the functions the host replaces.
 pub fn translate(prog: &Program, smc: &Smc, code: &mut Code, hooks: &[u32], opts: &Options) -> Result<Translated, Error> {
+    // writing recurses once per block of a function, thousands deep in the long ones
+    std::thread::scope(|scope| {
+        let thread = std::thread::Builder::new().stack_size(256 << 20).spawn_scoped(scope, || translate_here(prog, smc, code, hooks, opts));
+        thread.expect("a thread for the translation").join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
+fn translate_here(prog: &Program, smc: &Smc, code: &mut Code, hooks: &[u32], opts: &Options) -> Result<Translated, Error> {
     let mut lifted = lift_program(prog, smc, code, hooks, opts);
     // the guest address each position belongs to, for messages and the report
     let mut address = vec![0; lifted.funcs.len()];
