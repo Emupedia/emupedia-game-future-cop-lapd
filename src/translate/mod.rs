@@ -6,6 +6,8 @@
 //! function or which word of the runtime is meant, and the module writer turns them into its
 //! imports and table slots.
 
+pub mod shape;
+
 use crate::discover::{Code, Program};
 use crate::lift::{GuestMemory, Lifter, Refs};
 use crate::smc::Smc;
