@@ -29,7 +29,7 @@ async function play() {
 	});
 	events(glue, scheduler);
 	// (for the checks: only test builds have these)
-	if (glue.frames) window.fcop = { frames: glue.frames, dialog: glue.dialog_open };
+	if (glue.frames) window.fcop = { frames: glue.frames, dialog: glue.dialog_open, depth: glue.depth_buffer };
 	say('');
 	await scheduler.run('start');
 }

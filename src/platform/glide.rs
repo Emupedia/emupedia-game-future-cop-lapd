@@ -218,6 +218,8 @@ struct Glide {
     /// the x its view adds to the units); the passes
     gdepth: Option<Gdepth>,
     gbuf: Option<f32>,
+    /// the depth buffer without the attachment above (the browser, which has no effects yet)
+    depth_alone: Option<glow::Renderbuffer>,
     ssao: Option<super::ao::Ssao>,
     /// the sun's shadow (`shadows.rs`): this view's casters (batched vertices), the map
     casters: Vec<u32>,
@@ -956,6 +958,7 @@ impl Glide {
                 batch_z: 0,
                 gamma: 1.0,
                 gdepth: None,
+                depth_alone: None,
                 gbuf: None,
                 ssao: None,
                 refused: 0,
@@ -1082,8 +1085,12 @@ impl Glide {
     /// changed: `drop_gbuffer`), none when it is off.
     fn gbuffer(&mut self, gl: &glow::Context) {
         // WebGL2 has no multisampled textures, and glow cannot mask colour buffers one by one
-        // there: no depth attachment in the browser yet (missions there come next)
-        if cfg!(target_arch = "wasm32") || !super::ao::depth_wanted() {
+        // there: the browser gets the depth buffer alone, no depth attachment (no effects yet)
+        if cfg!(target_arch = "wasm32") {
+            self.depth_without_attachment(gl);
+            return;
+        }
+        if !super::ao::depth_wanted() {
             self.drop_gbuffer(gl);
             return;
         }
@@ -1147,7 +1154,52 @@ impl Glide {
         }
     }
 
+    /// The 3D picture has a depth buffer: beside the depth attachment, or alone.
+    fn has_depth(&self) -> bool {
+        self.gdepth.is_some() || self.depth_alone.is_some()
+    }
+
+    /// The depth buffer (`zbuffer.rs`) without the depth attachment, made anew after the target
+    /// or the samples changed (`drop_gbuffer`); none when the setting is off.
+    fn depth_without_attachment(&mut self, gl: &glow::Context) {
+        if !super::zbuffer::enabled() {
+            self.drop_gbuffer(gl);
+            return;
+        }
+        if self.depth_alone.is_some() || self.refused & REFUSED_GDEPTH != 0 {
+            return;
+        }
+        let (w, h) = (self.target.0 as i32, self.target.1 as i32);
+        unsafe {
+            let zrb = gl.create_renderbuffer().expect("GL renderbuffer");
+            gl.bind_renderbuffer(glow::RENDERBUFFER, Some(zrb));
+            gl.renderbuffer_storage_multisample(glow::RENDERBUFFER, self.ms.map_or(0, |m| m.2) as i32, glow::DEPTH_COMPONENT32F, w, h);
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.draw_fbo()));
+            gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, glow::DEPTH_ATTACHMENT, glow::RENDERBUFFER, Some(zrb));
+            if gl.check_framebuffer_status(glow::FRAMEBUFFER) == glow::FRAMEBUFFER_COMPLETE {
+                gl.disable(glow::SCISSOR_TEST);
+                gl.depth_mask(true);
+                gl.clear_buffer_f32_slice(glow::DEPTH, 0, &[1.0]);
+                self.depth_alone = Some(zrb);
+            } else {
+                log!("warn: no depth buffer (the driver does not take it beside the picture)");
+                self.refused |= REFUSED_GDEPTH;
+                gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, glow::DEPTH_ATTACHMENT, glow::RENDERBUFFER, None);
+                gl.delete_renderbuffer(zrb);
+            }
+            gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+        }
+    }
+
     fn drop_gbuffer(&mut self, gl: &glow::Context) {
+        if let Some(zrb) = self.depth_alone.take() {
+            unsafe {
+                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.draw_fbo()));
+                gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, glow::DEPTH_ATTACHMENT, glow::RENDERBUFFER, None);
+                gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+                gl.delete_renderbuffer(zrb);
+            }
+        }
         let Some(d) = self.gdepth.take() else { return };
         unsafe {
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.draw_fbo()));
@@ -1164,14 +1216,16 @@ impl Glide {
 
     /// The depth attachment emptied (no depth: nothing to occlude), for the next frame.
     fn clear_gbuffer(&self, gl: &glow::Context) {
-        if self.gdepth.is_none() {
+        if !self.has_depth() {
             return;
         }
         unsafe {
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.draw_fbo()));
             gl.disable(glow::SCISSOR_TEST);
-            gl.color_mask_draw_buffer(1, true, true, true, true);
-            gl.clear_buffer_f32_slice(glow::COLOR, 1, &[0.0; 4]);
+            if self.gdepth.is_some() {
+                gl.color_mask_draw_buffer(1, true, true, true, true);
+                gl.clear_buffer_f32_slice(glow::COLOR, 1, &[0.0; 4]);
+            }
             gl.depth_mask(true);
             gl.clear_buffer_f32_slice(glow::DEPTH, 0, &[1.0]);
         }
@@ -1303,7 +1357,7 @@ impl Glide {
             // game draws its solid geometry so, with alpha 1), where their alpha is at least
             // half (the attachment blended with its own alpha 0 or 1); a mask from those that
             // add colour; nothing from those that only darken (the game's shadows) or the HUD
-            let gmode = match (self.gdepth.is_some(), self.gbuf.is_some()) {
+            let gmode = match (self.has_depth(), self.gbuf.is_some()) {
                 (true, true) if opaque || src == glow::SRC_ALPHA && dst == glow::ONE_MINUS_SRC_ALPHA => 1,
                 (true, true) if src == glow::ZERO || src == glow::DST_COLOR => 0,
                 (true, true) if dst == glow::ONE => 3,
@@ -1489,7 +1543,7 @@ impl Glide {
         let quad = if let [v0, v1] = *verts { Some(self.line_offsets(xy(v0), xy(v1))) } else { None };
         // the view-space depth of each vertex (3D picture, AO on), by its place in the units
         let mut z = std::mem::take(&mut self.zbuf);
-        let exact = match (self.gdepth.is_some(), self.gbuf) {
+        let exact = match (self.has_depth(), self.gbuf) {
             (true, Some(dx)) => super::ao::depths(verts.iter().map(|&v| (xy(v).0 - dx, xy(v).1)), &mut z),
             _ => {
                 z.clear();
@@ -1499,7 +1553,7 @@ impl Glide {
         };
         // the depth buffer: the 3D picture's primitives with a depth at every corner (written
         // only with their own), a batch of one kind
-        let zk = if super::zbuffer::enabled() && self.gbuf.is_some() && self.gdepth.is_some() && self.cast_only == 0 && z.iter().all(|&d| d > 0.0) {
+        let zk = if super::zbuffer::enabled() && self.gbuf.is_some() && self.has_depth() && self.cast_only == 0 && z.iter().all(|&d| d > 0.0) {
             if exact { 2 } else { 1 }
         } else {
             0
@@ -1890,6 +1944,12 @@ fn sst_win_open(c: &mut Cpu) -> u32 {
     ok as u32
 }
 
+/// For the browser's checks: whether the 3D picture is drawn with a depth buffer.
+#[cfg(feature = "web-test")]
+pub fn has_depth_buffer() -> bool {
+    GLIDE.with(|g| g.borrow().as_ref().is_some_and(Glide::has_depth))
+}
+
 fn sst_win_close(_: &mut Cpu) -> u32 {
     with(|g, gl| unsafe {
         if let Some((fbo, rb, _)) = g.ms.take() {
@@ -1939,6 +1999,8 @@ fn buffer_clear(c: &mut Cpu) -> u32 {
             if g.gdepth.is_some() {
                 gl.color_mask_draw_buffer(1, true, true, true, true);
                 gl.clear_buffer_f32_slice(glow::COLOR, 1, &[0.0; 4]);
+            }
+            if g.has_depth() {
                 gl.depth_mask(true);
                 gl.clear_buffer_f32_slice(glow::DEPTH, 0, &[1.0]);
             }

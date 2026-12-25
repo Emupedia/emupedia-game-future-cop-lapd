@@ -23,6 +23,11 @@ pub fn frames() -> u32 {
 }
 
 #[wasm_bindgen]
+pub fn depth_buffer() -> bool {
+    platform::glide::has_depth_buffer()
+}
+
+#[wasm_bindgen]
 pub fn dialog_open() -> bool {
     platform::dialog::any_open()
 }
