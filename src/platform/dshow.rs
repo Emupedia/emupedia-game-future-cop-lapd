@@ -15,7 +15,7 @@ use crate::ver::Us;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::thread::JoinHandle;
+use crate::host::thread::JoinHandle;
 use crate::host::time::Instant;
 use std::time::Duration;
 
@@ -301,7 +301,7 @@ fn run(_: &mut Cpu) -> u32 {
     let stop = Arc::new(AtomicBool::new(false));
     let paused = Arc::new(AtomicBool::new(false));
     let (s, p, volume) = (stop.clone(), paused.clone(), g.volume);
-    let thread = std::thread::Builder::new().name("video".into()).spawn(move || play(&movie, &s, &p, volume)).expect("cannot start the video thread");
+    let thread = crate::host::thread::spawn_named("video", move || play(&movie, &s, &p, volume));
     g.player = Some(Player { stop, paused, thread });
     OK
 }
@@ -567,7 +567,7 @@ fn play(movie: &mpeg::Streams, stop: &AtomicBool, paused: &AtomicBool, volume: i
             dsound::stream_pause(true);
             let t = Instant::now();
             while paused.load(Ordering::Relaxed) && !stop.load(Ordering::Relaxed) {
-                std::thread::sleep(Duration::from_millis(10));
+                crate::host::thread::sleep(Duration::from_millis(10));
             }
             clock_start += t.elapsed();
             dsound::stream_pause(false);
@@ -591,12 +591,12 @@ fn play(movie: &mpeg::Streams, stop: &AtomicBool, paused: &AtomicBool, volume: i
             if audio_done && dsound::stream_state().0 == 0 || wall - end > 2.0 {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(10));
+            crate::host::thread::sleep(Duration::from_millis(10));
             continue;
         }
         let due = shown as f64 / fps + (-delay).max(0.0);
         if clock < due {
-            std::thread::sleep(Duration::from_secs_f64((due - clock).min(0.01)));
+            crate::host::thread::sleep(Duration::from_secs_f64((due - clock).min(0.01)));
             continue;
         }
         match video.next_frame() {

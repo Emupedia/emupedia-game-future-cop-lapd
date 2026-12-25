@@ -69,7 +69,8 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
-use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
+use crate::host::sync::Signal;
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 // guest address space
 pub const TIB: u32 = 0x0001_0000;
@@ -453,43 +454,70 @@ pub fn com_new(methods: &'static [Import], extra: u32) -> u32 {
 /// they truly run in parallel. Host code (imports) runs without the turn.
 struct Turn {
     tickets: Mutex<(u64, u64)>,
-    cv: Condvar,
+    given: Signal,
 }
 
-static TURN: Turn = Turn { tickets: Mutex::new((0, 0)), cv: Condvar::new() };
+static TURN: Turn = Turn { tickets: Mutex::new((0, 0)), given: Signal::new() };
 
 thread_local! {
     static HELD: Cell<bool> = const { Cell::new(false) };
     pub static LAST_ERROR: Cell<u32> = const { Cell::new(0) };
 }
 
-fn turn_take() {
+pub(crate) fn turn_take() {
     let mut t = lock(&TURN.tickets);
     let me = t.0;
     t.0 += 1;
     while t.1 != me {
         // the running thread hands over at its next loop head
         rt::POLL.store(1, Ordering::Relaxed);
-        t = TURN.cv.wait(t).unwrap_or_else(|e| e.into_inner());
+        t = TURN.given.wait(&TURN.tickets, t, None).0;
     }
     rt::POLL.store((t.0 != t.1 + 1) as u32, Ordering::Relaxed);
     HELD.set(true);
 }
 
-fn turn_give() {
+pub(crate) fn turn_give() {
     HELD.set(false);
     let mut t = lock(&TURN.tickets);
     t.1 += 1;
     rt::POLL.store((t.0 != t.1) as u32, Ordering::Relaxed);
     drop(t);
-    TURN.cv.notify_all();
+    TURN.given.notify_all();
 }
 
 /// At a loop head with another thread waiting: let it run first.
-fn turn_yield() {
+pub(crate) fn turn_yield() {
     if HELD.get() {
         turn_give();
+        // (in the browser another thread runs only when this one pauses, and so does the page:
+        // without this a thread spinning on a flag stopped both)
+        #[cfg(target_arch = "wasm32")]
+        crate::host::thread::yield_now();
         turn_take();
+    }
+}
+
+/// What a guest thread keeps in the host thread's variables. In the browser every guest thread
+/// runs on the one thread, so it is put aside around a pause (`host::web::thread`).
+#[cfg(target_arch = "wasm32")]
+pub struct ThreadState {
+    kernel: kernel32::Locals,
+    held: bool,
+    last_error: u32,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl ThreadState {
+    /// Take the running thread's, leaving those of a thread that has not run yet.
+    pub fn take() -> ThreadState {
+        ThreadState { kernel: kernel32::Locals::take(), held: HELD.replace(false), last_error: LAST_ERROR.replace(0) }
+    }
+
+    pub fn restore(self) {
+        self.kernel.restore();
+        HELD.set(self.held);
+        LAST_ERROR.set(self.last_error);
     }
 }
 
@@ -907,19 +935,19 @@ pub fn load_game(img: &Image, game_dir: PathBuf) -> Cpu {
     catch_faults();
     if std::env::var_os("FCOP_WATCH").is_some() {
         // where the game is, every 2 s (for hangs)
-        std::thread::spawn(|| loop {
-            std::thread::sleep(std::time::Duration::from_secs(2));
+        crate::host::thread::spawn(|| loop {
+            crate::host::thread::sleep(std::time::Duration::from_secs(2));
             let t = *lock(&TURN.tickets);
             log!("watch: last import call returned to {:#x}, turn {}/{}, poll {}", LAST_CALL.load(Ordering::Relaxed), t.1, t.0, rt::POLL.load(Ordering::Relaxed));
         });
     }
     if let Some(path) = rt::count_file() {
         // calls per function, every second: "second address calls [name]" lines
-        std::thread::spawn(move || {
+        crate::host::thread::spawn(move || {
             use std::io::Write;
             let mut out = std::io::BufWriter::new(std::fs::File::create(path).expect("FCOP_COUNT file"));
             for sec in 1.. {
-                std::thread::sleep(std::time::Duration::from_secs(1));
+                crate::host::thread::sleep(std::time::Duration::from_secs(1));
                 for (k, n) in rt::COUNTS.iter().enumerate() {
                     let n = n.swap(0, Ordering::Relaxed);
                     if n != 0 {

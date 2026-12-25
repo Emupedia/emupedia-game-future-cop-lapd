@@ -416,10 +416,10 @@ fn start_output() {
         None => {
             log!("warn: no audio output: sound runs silently");
             MIX.lock().unwrap_or_else(|e| e.into_inner()).out_rate = 44100;
-            std::thread::spawn(|| {
+            crate::host::thread::spawn(|| {
                 let mut buf = vec![[0.0f32; 2]; 441];
                 loop {
-                    std::thread::sleep(Duration::from_millis(10));
+                    crate::host::thread::sleep(Duration::from_millis(10));
                     MIX.lock().unwrap_or_else(|e| e.into_inner()).mix(&mut buf);
                 }
             });
@@ -807,7 +807,7 @@ fn play_sound(c: &mut Cpu) -> u32 {
     let secs = v.frames() as f64 / v.fmt.rate as f64;
     mixer().wave = Some(v);
     if flags & SND_ASYNC == 0 && flags & SND_LOOP == 0 {
-        std::thread::sleep(Duration::from_secs_f64(secs));
+        crate::host::thread::sleep(Duration::from_secs_f64(secs));
     }
     1
 }

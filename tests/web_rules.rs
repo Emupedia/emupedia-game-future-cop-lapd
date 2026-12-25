@@ -40,3 +40,8 @@ fn forbid(what: &str, uses: impl Fn(&str) -> bool) {
 fn the_clock_comes_from_host() {
     forbid("the clock", |l| l.contains("std::time") && (l.contains("Instant") || l.contains("SystemTime")));
 }
+
+#[test]
+fn threads_come_from_host() {
+    forbid("threads", |l| ["std::thread::spawn", "std::thread::sleep", "std::thread::Builder", "std::thread::yield_now"].iter().any(|s| l.contains(s)));
+}

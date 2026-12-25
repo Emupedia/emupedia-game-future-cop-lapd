@@ -389,7 +389,7 @@ fn lost(serial: u32, peer: u32) {
 /// The host's threads: TCP connections coming in, UDP questions answered.
 fn start_host(serial: u32, listener: TcpListener, udp: Option<UdpSocket>, stop: Arc<AtomicBool>) {
     let s = stop.clone();
-    std::thread::spawn(move || {
+    crate::host::thread::spawn(move || {
         let _ = listener.set_nonblocking(true);
         let mut next = 1;
         while !s.load(Ordering::Relaxed) {
@@ -400,18 +400,18 @@ fn start_host(serial: u32, listener: TcpListener, udp: Option<UdpSocket>, stop: 
                     let _ = c.set_nodelay(true);
                     let peer = next;
                     next += 1;
-                    std::thread::spawn(move || reader(serial, peer, c));
+                    crate::host::thread::spawn(move || reader(serial, peer, c));
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(20)),
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => crate::host::thread::sleep(Duration::from_millis(20)),
                 Err(e) => {
                     net_log!("accept: {e}");
-                    std::thread::sleep(Duration::from_millis(100));
+                    crate::host::thread::sleep(Duration::from_millis(100));
                 }
             }
         }
     });
     let Some(udp) = udp else { return };
-    std::thread::spawn(move || {
+    crate::host::thread::spawn(move || {
         let _ = udp.set_read_timeout(Some(Duration::from_millis(100)));
         let mut buf = [0; 64];
         while !stop.load(Ordering::Relaxed) {
@@ -448,7 +448,7 @@ fn finder(n: &mut Net) -> Option<&UdpSocket> {
         let _ = socket.set_read_timeout(Some(Duration::from_millis(100)));
         let stop = Arc::new(AtomicBool::new(false));
         let (r, s) = (socket.try_clone().ok()?, stop.clone());
-        std::thread::spawn(move || {
+        crate::host::thread::spawn(move || {
             let mut buf = [0; 200];
             while !s.load(Ordering::Relaxed) {
                 let Ok((len, from)) = r.recv_from(&mut buf) else { continue };
@@ -641,7 +641,7 @@ fn enum_sessions(c: &mut Cpu) -> u32 {
             Duration::ZERO
         }
     };
-    std::thread::sleep(wait);
+    crate::host::thread::sleep(wait);
     let sessions: Vec<([u8; 16], u32, u32, u32, String)> = {
         let mut g = net();
         let Some(n) = g.as_mut() else { return DPERR_UNINITIALIZED };
@@ -768,7 +768,7 @@ fn open(c: &mut Cpu) -> u32 {
         queue: VecDeque::new(),
         stop,
     });
-    std::thread::spawn(move || reader(serial, TO_HOST, s));
+    crate::host::thread::spawn(move || reader(serial, TO_HOST, s));
     DP_OK
 }
 

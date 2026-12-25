@@ -23,14 +23,27 @@ pub fn selftest_clock() -> f64 {
     fcop::web::clock_probe()
 }
 
-#[link(wasm_import_module = "./sched.js")]
-unsafe extern "C" {
-    fn suspend();
+static RESULT: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// (run by the page as the first thread, so a plain export: it pauses)
+#[unsafe(no_mangle)]
+pub extern "C" fn selftest_threads() {
+    fcop::web::hook_panics();
+    let result = fcop::web::selftest::threads();
+    *RESULT.lock().unwrap() = result;
 }
 
-/// A pause and back: the import is reached as the scheduler's will be.
+#[wasm_bindgen]
+pub fn selftest_result() -> String {
+    RESULT.lock().unwrap().clone()
+}
+
 #[unsafe(no_mangle)]
-pub extern "C" fn pause_probe() -> u32 {
-    unsafe { suspend() };
-    7
+pub extern "C" fn selftest_hidden() {
+    fcop::web::selftest::hidden();
+}
+
+#[wasm_bindgen]
+pub fn selftest_guest_ms() -> f64 {
+    fcop::web::selftest::guest_ms()
 }

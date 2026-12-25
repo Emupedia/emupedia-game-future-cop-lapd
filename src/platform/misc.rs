@@ -34,26 +34,23 @@ fn time_set_event(c: &mut Cpu) -> u32 {
         id
     };
     let stack = super::thread_stack();
-    std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(move || {
-            let mut tc = super::thread_cpu(stack);
-            let start = Instant::now();
-            let mut n = 1u64;
-            loop {
-                let due = start + Duration::from_millis(delay.max(1) as u64 * n);
-                std::thread::sleep(due.saturating_duration_since(Instant::now()));
-                if !run.load(Ordering::Relaxed) {
-                    break;
-                }
-                guest_call(&mut tc, proc_, &[id, 0, user, 0, 0]);
-                if flags & 1 == 0 {
-                    break;
-                }
-                n += 1;
+    crate::host::thread::spawn(move || {
+        let mut tc = super::thread_cpu(stack);
+        let start = Instant::now();
+        let mut n = 1u64;
+        loop {
+            let due = start + Duration::from_millis(delay.max(1) as u64 * n);
+            crate::host::thread::sleep(due.saturating_duration_since(Instant::now()));
+            if !run.load(Ordering::Relaxed) {
+                break;
             }
-        })
-        .expect("cannot start a timer thread");
+            guest_call(&mut tc, proc_, &[id, 0, user, 0, 0]);
+            if flags & 1 == 0 {
+                break;
+            }
+            n += 1;
+        }
+    });
     id
 }
 

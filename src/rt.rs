@@ -308,6 +308,8 @@ pub fn set_yield(f: fn()) {
 
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn rt_yield(_cpu: *mut Cpu) {
+    #[cfg(target_arch = "wasm32")]
+    COUNTDOWN.store(LOOPS_PER_YIELD, std::sync::atomic::Ordering::Relaxed);
     if let Some(f) = YIELD.get() {
         f()
     }

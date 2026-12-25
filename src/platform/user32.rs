@@ -357,7 +357,7 @@ fn peek_message(c: &mut Cpu) -> u32 {
             1
         }
         None => {
-            std::thread::yield_now();
+            crate::host::thread::yield_now();
             0
         }
     }
@@ -376,7 +376,7 @@ pub fn pump_messages(c: &mut Cpu) {
     crate::rt::call_original(c, PUMP_MESSAGES.at());
     if from == MENU_LOOP.at() && c.r[crate::rt::EAX] & 0xff == 0 {
         super::turn_give();
-        std::thread::sleep(Duration::from_millis(1));
+        crate::host::thread::sleep(Duration::from_millis(1));
         super::turn_take();
     }
 }

@@ -3,6 +3,9 @@
 
 use crate::rt::{Cpu, DISPATCH, Dispatch};
 
+#[cfg(feature = "web-test")]
+pub mod selftest;
+
 /// A panic's message and place go to the console (a panic stops the page's WebAssembly, which
 /// by itself only says "unreachable").
 pub fn hook_panics() {

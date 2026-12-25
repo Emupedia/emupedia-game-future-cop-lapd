@@ -789,7 +789,7 @@ pub fn clock(c: &mut Cpu) {
     let left = ((wake - ticks()) / 300.0).min(FRAME as f64 / 300.0) - 0.002;
     if left > 0.0 {
         super::turn_give();
-        std::thread::sleep(std::time::Duration::from_secs_f64(left));
+        crate::host::thread::sleep(std::time::Duration::from_secs_f64(left));
         super::turn_take();
     }
 }

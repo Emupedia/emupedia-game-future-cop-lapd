@@ -1,5 +1,7 @@
 //! The browser's side of `host`.
 
+pub mod thread;
+
 #[link(wasm_import_module = "./page.js")]
 unsafe extern "C" {
     fn exited(code: u32);

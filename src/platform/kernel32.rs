@@ -6,7 +6,8 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use crate::host::sync::Signal;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use crate::host::time::Instant;
 use std::time::Duration;
 
@@ -24,7 +25,7 @@ pub enum Obj {
     Std(u32),
     Event { manual: bool, set: bool },
     Mutex { owner: u32, count: u32 },
-    Thread { id: u32, done: bool, code: u32, resume: Arc<(Mutex<bool>, Condvar)> },
+    Thread { id: u32, done: bool, code: u32, resume: Arc<(Mutex<bool>, Signal)> },
     Heap,
 }
 
@@ -37,7 +38,7 @@ pub struct Objects {
 
 static OBJS: Mutex<Objects> = Mutex::new(Objects { map: BTreeMap::new(), next: 0x100, cs: BTreeMap::new() });
 /// notified whenever an object becomes signalled
-static SIGNAL: Condvar = Condvar::new();
+static SIGNAL: Signal = Signal::new();
 
 pub fn objects() -> MutexGuard<'static, Objects> {
     OBJS.lock().unwrap_or_else(|e| e.into_inner())
@@ -132,28 +133,45 @@ impl Objects {
 }
 
 fn wait_signal(g: MutexGuard<'static, Objects>, until: Option<Instant>) -> (MutexGuard<'static, Objects>, bool) {
-    match until {
-        None => (SIGNAL.wait(g).unwrap_or_else(|e| e.into_inner()), false),
-        Some(t) => {
-            let now = Instant::now();
-            if now >= t {
-                return (g, true);
-            }
-            let (g, r) = SIGNAL.wait_timeout(g, t - now).unwrap_or_else(|e| e.into_inner());
-            (g, r.timed_out() && Instant::now() >= t)
-        }
-    }
+    SIGNAL.wait(&OBJS, g, until)
 }
 
 static NEXT_TID: AtomicU32 = AtomicU32::new(1);
 thread_local! {
-    static TID: u32 = NEXT_TID.fetch_add(1, Ordering::Relaxed);
+    /// (0: not given out yet)
+    static TID: Cell<u32> = const { Cell::new(0) };
     static TLS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
     static EXIT_CODE: Cell<u32> = const { Cell::new(0) };
 }
 
 pub fn thread_id() -> u32 {
-    TID.with(|t| *t)
+    TID.with(|t| {
+        if t.get() == 0 {
+            t.set(NEXT_TID.fetch_add(1, Ordering::Relaxed));
+        }
+        t.get()
+    })
+}
+
+/// This module's part of a guest thread's own variables (`platform::ThreadState`).
+#[cfg(target_arch = "wasm32")]
+pub(super) struct Locals {
+    id: u32,
+    tls: Vec<u32>,
+    exit_code: u32,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Locals {
+    pub(super) fn take() -> Locals {
+        Locals { id: TID.replace(0), tls: TLS.take(), exit_code: EXIT_CODE.replace(0) }
+    }
+
+    pub(super) fn restore(self) {
+        TID.set(self.id);
+        TLS.set(self.tls);
+        EXIT_CODE.set(self.exit_code);
+    }
 }
 
 // ---- process ------------------------------------------------------------------------------------
@@ -679,7 +697,7 @@ fn pulse_event(c: &mut Cpu) -> u32 {
     // wakes the waiters there are now: approximated by a short signalled moment
     let h = arg(c, 0);
     set_event_state(h, true);
-    std::thread::yield_now();
+    crate::host::thread::yield_now();
     set_event_state(h, false)
 }
 
@@ -778,38 +796,34 @@ fn thread_handle_of(id: u32) -> u32 {
 
 fn create_thread(c: &mut Cpu) -> u32 {
     let (start, param, flags, id_out) = (arg(c, 2), arg(c, 3), arg(c, 4), arg(c, 5));
-    let resume = Arc::new((Mutex::new(flags & 4 == 0), Condvar::new()));
+    let resume = Arc::new((Mutex::new(flags & 4 == 0), Signal::new()));
     let r2 = resume.clone();
-    let (tx, rx) = std::sync::mpsc::channel();
+    // the thread's id is the creator's to give: a new thread need not run before this returns
+    let id = NEXT_TID.fetch_add(1, Ordering::Relaxed);
     let stack = super::thread_stack();
-    std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(move || {
-            let id = thread_id();
-            tx.send(id).unwrap();
-            {
-                let (m, cv) = &*r2;
-                let mut go = m.lock().unwrap();
-                while !*go {
-                    go = cv.wait(go).unwrap();
+    crate::host::thread::spawn(move || {
+        TID.set(id);
+        {
+            let (m, cv) = &*r2;
+            let mut go = m.lock().unwrap();
+            while !*go {
+                go = cv.wait(m, go, None).0;
+            }
+        }
+        let mut tc = super::thread_cpu(stack);
+        let r = guest_call(&mut tc, start, &[param]);
+        let code = if tc.stop != 0 { EXIT_CODE.get() } else { r };
+        let mut g = objects();
+        for o in g.map.values_mut() {
+            if let Obj::Thread { id: i, done, code: c, .. } = o {
+                if *i == id {
+                    *done = true;
+                    *c = code;
                 }
             }
-            let mut tc = super::thread_cpu(stack);
-            let r = guest_call(&mut tc, start, &[param]);
-            let code = if tc.stop != 0 { EXIT_CODE.get() } else { r };
-            let mut g = objects();
-            for o in g.map.values_mut() {
-                if let Obj::Thread { id: i, done, code: c, .. } = o {
-                    if *i == id {
-                        *done = true;
-                        *c = code;
-                    }
-                }
-            }
-            SIGNAL.notify_all();
-        })
-        .expect("cannot start a thread");
-    let id = rx.recv().unwrap();
+        }
+        SIGNAL.notify_all();
+    });
     if id_out != 0 {
         mem().wr32(id_out, id);
     }
@@ -887,7 +901,7 @@ fn query_performance_counter(c: &mut Cpu) -> u32 {
 
 fn sleep(c: &mut Cpu) -> u32 {
     let ms = arg(c, 0);
-    if ms == 0 { std::thread::yield_now() } else { std::thread::sleep(Duration::from_millis(ms as u64)) }
+    if ms == 0 { crate::host::thread::yield_now() } else { crate::host::thread::sleep(Duration::from_millis(ms as u64)) }
     0
 }
 
