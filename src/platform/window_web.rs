@@ -21,6 +21,47 @@ unsafe extern "C" {
     fn request_frame();
     /// hide the mouse pointer over the canvas, or show it
     fn cursor(hidden: u32);
+    /// the browser's own player for a movie (`movie`)
+    fn movie_play(path: *const u8, length: usize, volume: f32);
+    fn movie_state() -> u32;
+    fn movie_pause(on: u32);
+    fn movie_volume(volume: f32);
+    fn movie_stop();
+}
+
+/// The H.264 copy of a movie (`wasm/tools/movies.mjs`), played by the browser over the game's
+/// picture. Volumes are DirectShow's: hundredths of a dB, 0 full.
+pub mod movie {
+    pub const PLAYING: u32 = 0;
+    pub const ENDED: u32 = 1;
+
+    /// Play the data file at `path` (below the data folder).
+    pub fn play(path: &str, volume_db: i32) {
+        super::VIDEO_SHOWN.set(true);
+        unsafe { super::movie_play(path.as_ptr(), path.len(), linear(volume_db)) }
+    }
+
+    /// `PLAYING`, `ENDED`, or anything else: it cannot be played.
+    pub fn state() -> u32 {
+        unsafe { super::movie_state() }
+    }
+
+    pub fn pause(on: bool) {
+        unsafe { super::movie_pause(on as u32) }
+    }
+
+    pub fn volume(volume_db: i32) {
+        unsafe { super::movie_volume(linear(volume_db)) }
+    }
+
+    pub fn stop() {
+        super::VIDEO_SHOWN.set(false);
+        unsafe { super::movie_stop() }
+    }
+
+    fn linear(volume_db: i32) -> f32 {
+        10f32.powf(volume_db.min(0) as f32 / 2000.0)
+    }
 }
 
 /// A video frame to show (0RGB pixels, w x h) or None.

@@ -951,12 +951,22 @@ fn file_of(h: u32) -> Option<Arc<Mutex<crate::host::fs::File>>> {
     }
 }
 
+/// In the browser a file is fetched at its first use, before its lock is taken.
+#[cfg(target_arch = "wasm32")]
+fn fetch(f: &Arc<Mutex<crate::host::fs::File>>) {
+    // (a failed fetch fails the read or write that follows)
+    let _ = crate::host::fs::File::fetch(f);
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn fetch(_: &Arc<Mutex<crate::host::fs::File>>) {}
+
 fn read_file(c: &mut Cpu) -> u32 {
     let (h, buf, n, done) = (arg(c, 0), arg(c, 1), arg(c, 2), arg(c, 3));
     let Some(f) = file_of(h) else {
         set_last_error(ERROR_INVALID_HANDLE);
         return 0;
     };
+    fetch(&f);
     let dst = mem().slice(buf, n as usize);
     let mut f = f.lock().unwrap();
     let mut got = 0;
@@ -976,6 +986,9 @@ fn read_file(c: &mut Cpu) -> u32 {
 fn write_file(c: &mut Cpu) -> u32 {
     let (h, buf, n, done) = (arg(c, 0), arg(c, 1), arg(c, 2), arg(c, 3));
     let data = mem().slice(buf, n as usize).to_vec();
+    if let Some(f) = file_of(h) {
+        fetch(&f);
+    }
     let ok = match objects().map.get(&h) {
         Some(Obj::Std(_)) => {
             eprint!("{}", String::from_utf8_lossy(&data));
@@ -1018,6 +1031,7 @@ fn set_file_pointer(c: &mut Cpu) -> u32 {
 
 fn set_end_of_file(c: &mut Cpu) -> u32 {
     let Some(f) = file_of(arg(c, 0)) else { return 0 };
+    fetch(&f);
     let mut f = f.lock().unwrap();
     let Ok(p) = f.stream_position() else { return 0 };
     f.set_len(p).is_ok() as u32

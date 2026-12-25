@@ -1,6 +1,7 @@
 //! Files in the browser, with `std::fs`'s names for what the platform layer uses: the game data
 //! the server has (the page's manifest) and what the game writes, which stays in memory. A data
-//! file is fetched when first opened (`wasm/web/files.js`), and the thread waits for it.
+//! file is fetched when first read (`wasm/web/files.js`), and the thread waits for it: the game
+//! opens each movie just to see that it is there.
 //!
 //! The data folder is `/data`; the game's folder is `/data/FCopLAPD`.
 
@@ -10,7 +11,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 pub const ROOT: &str = "/data";
 
@@ -159,28 +160,55 @@ impl OpenOptions {
             s.held.insert(path.to_ascii_lowercase(), data.clone());
             data
         };
-        let (data, path) = match found {
+        let (data, path, size) = match found {
             Some((_, _, true)) => return Err(io::Error::other(format!("{}: a folder", p.display()))),
             Some(_) if self.create_new => return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{}: there already", p.display()))),
-            Some((path, _, false)) if self.truncate && self.write => (empty(&path), path),
-            Some((path, size, false)) => (content(&path, size)?, path),
-            None if (self.create || self.create_new) && self.write => (empty(&path), path),
+            Some((path, _, false)) if self.truncate && self.write => (Some(empty(&path)), path, 0),
+            Some((path, size, false)) => (None, path, size),
+            None if (self.create || self.create_new) && self.write => (Some(empty(&path)), path, 0),
             None => return Err(not_found(p)),
         };
-        Ok(File { data, path, at: 0, read: self.read, write: self.write })
+        Ok(File { data: data.map(OnceLock::from).unwrap_or_default(), path, size, at: 0, read: self.read, write: self.write })
     }
 }
 
 pub struct File {
-    data: Data,
+    /// the bytes, once fetched
+    data: OnceLock<Data>,
     /// below the data folder
     path: String,
+    /// as the server lists it
+    size: u64,
     at: u64,
     read: bool,
     write: bool,
 }
 
 impl File {
+    /// The file's bytes, fetched now if they were not: the thread waits.
+    fn data(&self) -> io::Result<&Data> {
+        if let Some(data) = self.data.get() {
+            return Ok(data);
+        }
+        let data = content(&self.path, self.size)?;
+        Ok(self.data.get_or_init(|| data))
+    }
+
+    /// Fetch a shared file's bytes without holding its lock: another thread may want it
+    /// meanwhile, and in the browser cannot wait for a lock.
+    pub fn fetch(file: &Mutex<File>) -> io::Result<()> {
+        let (path, size) = {
+            let file = file.lock().unwrap_or_else(|e| e.into_inner());
+            if file.data.get().is_some() {
+                return Ok(());
+            }
+            (file.path.clone(), file.size)
+        };
+        let data = content(&path, size)?;
+        file.lock().unwrap_or_else(|e| e.into_inner()).data.get_or_init(|| data);
+        Ok(())
+    }
+
     pub fn open(p: impl AsRef<Path>) -> io::Result<File> {
         OpenOptions::new().read(true).open(p)
     }
@@ -198,7 +226,7 @@ impl File {
         if !self.write {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        bytes(&self.data).resize(length as usize, 0);
+        bytes(self.data()?).resize(length as usize, 0);
         store().tree.add_file(&self.path, length);
         Ok(())
     }
@@ -209,7 +237,8 @@ impl Read for File {
         if !self.read {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        let data = bytes(&self.data);
+        let data = self.data()?.clone();
+        let data = bytes(&data);
         let from = (self.at as usize).min(data.len());
         let n = buf.len().min(data.len() - from);
         buf[..n].copy_from_slice(&data[from..from + n]);
@@ -223,8 +252,9 @@ impl Write for File {
         if !self.write {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
+        let data = self.data()?.clone();
         let length = {
-            let mut data = bytes(&self.data);
+            let mut data = bytes(&data);
             let (from, to) = (self.at as usize, self.at as usize + buf.len());
             if data.len() < to {
                 data.resize(to, 0);
@@ -244,7 +274,7 @@ impl Write for File {
 
 impl Seek for File {
     fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
-        let length = bytes(&self.data).len() as u64;
+        let length = self.data.get().map_or(self.size, |data| bytes(data).len() as u64);
         let at = match to {
             SeekFrom::Start(n) => Some(n),
             SeekFrom::Current(d) => self.at.checked_add_signed(d),
@@ -253,6 +283,13 @@ impl Seek for File {
         self.at = at.ok_or(io::ErrorKind::InvalidInput)?;
         Ok(self.at)
     }
+}
+
+/// The server's path (below the data folder) of the file beside `p` with another extension, if
+/// there is one.
+pub fn beside(p: &Path, extension: &str) -> Option<String> {
+    let path = below(&p.with_extension(extension)).ok()?;
+    store().tree.get(&path).filter(|e| !e.dir).map(|e| e.path.to_string())
 }
 
 pub fn read(p: impl AsRef<Path>) -> io::Result<Vec<u8>> {

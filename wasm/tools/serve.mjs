@@ -1,7 +1,8 @@
 // Serves the built site and your game data, to play it on this computer:
 //   node wasm/tools/serve.mjs --data <folder holding FCopLAPD and Video> [--port 8410]
-//                             [--site wasm/build/site]
+//                             [--site wasm/build/site] [--movies wasm/build/movies]
 // (FCOP_DATA can name the data folder instead.) It only reads, and listens on 127.0.0.1 only.
+// The H.264 copies of the movies made by wasm/tools/movies.mjs are offered beside the originals.
 import { createReadStream } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -19,9 +20,10 @@ if (!dataGiven) {
 	process.exit(2);
 }
 const data = resolve(dataGiven);
+const movies = resolve(option('--movies') ?? fileURLToPath(new URL('../build/movies', import.meta.url)));
 const port = Number(option('--port') ?? 8410);
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.wasm': 'application/wasm', '.json': 'application/json' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.wasm': 'application/wasm', '.json': 'application/json', '.mp4': 'video/mp4' };
 // the game's program is built into the site; no program is handed out
 const PROGRAMS = /\.(exe|dll)$/i;
 
@@ -42,6 +44,14 @@ async function manifest() {
 	for (const entry of await readdir(data, { withFileTypes: true })) {
 		if (entry.isDirectory() && /^(fcoplapd|video)$/i.test(entry.name)) await list(join(data, entry.name), entry.name, out);
 	}
+	// each movie's copy, listed beside it unless the data has one of its own
+	const there = new Set(out.map(([path]) => path.toLowerCase()));
+	for (const [path] of [...out]) {
+		const movie = /^(video)\/([^/]+)\.mpg$/i.exec(path);
+		if (!movie || there.has(`${movie[1]}/${movie[2]}.mp4`.toLowerCase())) continue;
+		const found = await stat(join(movies, `${movie[2]}.mp4`)).catch(() => null);
+		if (found) out.push([`${movie[1]}/${movie[2]}.mp4`, found.size, Math.floor(found.mtimeMs)]);
+	}
 	return out;
 }
 
@@ -55,9 +65,12 @@ const server = createServer(async (request, response) => {
 			return response.writeHead(200, { 'Content-Type': TYPES['.json'], 'Cache-Control': 'no-store' }).end(body);
 		}
 		const [root, rest] = path.startsWith('/data/') ? [data, path.slice(6)] : [site, path === '/' ? 'index.html' : path.slice(1)];
-		const file = resolve(root, rest);
+		let file = resolve(root, rest);
 		if (rest.split(/[\\/]/).includes('..') || !file.startsWith(root + sep)) return refuse(403);
 		if (root === data && PROGRAMS.test(file)) return refuse(404);
+		// a movie's copy is in the folder of copies
+		const copy = root === data && /^video\/([^/\\]+\.mp4)$/i.exec(rest);
+		if (copy && !(await stat(file).catch(() => null))) file = join(movies, copy[1]);
 		const found = await stat(file);
 		if (!found.isFile()) return refuse(404);
 		response.writeHead(200, {

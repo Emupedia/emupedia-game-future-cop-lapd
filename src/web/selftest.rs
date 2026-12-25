@@ -120,10 +120,13 @@ pub fn files() -> String {
         .map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
         .unwrap_or_default();
     let missing = fs::exists(&root.join("nope")) || fs::File::open(root.join("nope")).is_ok();
+    // (the game opens each movie only to see it is there: nothing is downloaded until read)
+    let unread = fs::File::open(root.join("missions/m3a")).and_then(|mut f| std::io::Seek::seek(&mut f, std::io::SeekFrom::End(0)));
     let gone = fs::read(root.join("Missions/GONE")).is_ok();
     let written = fs::write(root.join("registry.txt"), "a=1").is_ok()
         && fs::read_to_string(root.join("REGISTRY.TXT")).is_ok_and(|t| t == "a=1")
         && fs::is_file(&root.join("registry.txt"))
         && fs::is_dir(&root.join("Missions"));
-    format!("read {read}; listed {}; missing {}; gone {}; written back {}", listed.join(" "), yes(missing), yes(gone), yes(written))
+    let unread = unread.map_or_else(|e| e.to_string(), |n| n.to_string());
+    format!("read {read}; listed {}; unread {unread}; missing {}; gone {}; written back {}", listed.join(" "), yes(missing), yes(gone), yes(written))
 }

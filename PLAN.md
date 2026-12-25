@@ -903,7 +903,8 @@ Open:
       - Loops closed by indirect jumps or tail calls have no countdown: check none spins.
       - Host reads stay inside the guest (the test build asserts it): true on the menu, check in missions.
 - [x] Videos in the browser (`dshow`, the same decoder, drawn by `window_web::set_video`); the page starts
-      the game at the first click or key, so they are heard.
+      the game at the first click or key, so they are heard. H.264 copies (`wasm/tools/movies.mjs`, CRF 18,
+      half the size) are played by the browser's own player when the server has them.
 - [ ] Later: menu music, gamepads, keeping saves and settings, fullscreen, comparing real play, the EmuShell
       page, publishing, effects.
 - Known: an x87 add or multiply of two NaNs may keep the other NaN's payload than the machine code.

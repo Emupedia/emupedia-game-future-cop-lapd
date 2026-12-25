@@ -1,10 +1,14 @@
-// The main menu in a browser, and into the first mission:
+// The main menu in a browser, and into the first mission (the movies before the menu as H.264
+// copies, made here with ffmpeg; the briefing as the original):
 //   node wasm/test/menu.mjs     (after: node wasm/build.mjs --test)
 // FCOP_DATA names your game data (a folder holding FCopLAPD and Video); CHROME the browser.
 // SHOT=<file.png> also saves what the menu looks like.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launch } from './cdp.mjs';
 
@@ -13,7 +17,15 @@ if (!data) {
 	console.error('set FCOP_DATA to your game data folder');
 	process.exit(2);
 }
-const server = spawn(process.execPath, [fileURLToPath(new URL('../tools/serve.mjs', import.meta.url)), '--data', data, '--port', '0'], { stdio: ['ignore', 'pipe', 'inherit'] });
+// copies of the two movies before the menu only: the rest play as the originals
+const temp = await mkdtemp(join(tmpdir(), 'fcop-movies-'));
+const videos = join(data, (await readdir(data)).find((name) => /^video$/i.test(name)));
+await mkdir(join(temp, 'Video'));
+for (const name of await readdir(videos)) {
+	if (/^(ea_logo|intro)\.mpg$/i.test(name)) await copyFile(join(videos, name), join(temp, 'Video', name));
+}
+execFileSync(process.execPath, [fileURLToPath(new URL('../tools/movies.mjs', import.meta.url)), '--data', temp, '--out', join(temp, 'copies')], { stdio: ['ignore', 'ignore', 'inherit'] });
+const server = spawn(process.execPath, [fileURLToPath(new URL('../tools/serve.mjs', import.meta.url)), '--data', data, '--movies', join(temp, 'copies'), '--port', '0'], { stdio: ['ignore', 'pipe', 'inherit'] });
 const url = await new Promise((resolve) => server.stdout.once('data', (line) => resolve(String(line).trim())));
 const browser = await launch();
 // every part is tried, and what failed is told at the end
@@ -32,23 +44,14 @@ const begin = async (p) => {
 	await p.click(320, 240);
 	await p.until('window.fcop?.video()', 90_000);
 };
-// Space ends a movie
-const skip = async (p) => {
-	if (await p.evaluate('fcop.video()')) await p.key('Space', 32, ' ');
-};
 // the movies before the menu: until none has played for a while
 const skipMovies = async (p) => {
 	for (let quiet = 0, end = Date.now() + 60_000; quiet < 6; await p.sleep(500)) {
 		assert(Date.now() < end, 'the movies end');
-		quiet = (await p.evaluate('fcop.video()')) ? 0 : quiet + 1;
-		await skip(p);
-	}
-};
-// START plays the mission's briefing: skipped, until the mission is up
-const intoMission = async (p) => {
-	for (const end = Date.now() + 90_000; !(await p.evaluate('fcop.depth()')); await p.sleep(500)) {
-		assert(Date.now() < end, 'the mission starts');
-		await skip(p);
+		const playing = await p.evaluate('fcop.video()');
+		quiet = playing ? 0 : quiet + 1;
+		// (Space ends a movie)
+		if (playing) await p.key('Space', 32, ' ');
 	}
 };
 // the Preferences button in the menu's 640x480 picture
@@ -60,18 +63,20 @@ try {
 	await page.open(url);
 	await begin(page);
 	await part('the movies', async () => {
-		// the game opens with them: the picture moves and is heard, and Space goes on
+		// the game opens with them: the H.264 copy plays, is heard, and the original stays unfetched
 		await page.until('fcop.video()', 30_000);
-		await page.sleep(1500);
-		await page.evaluate('fcop.peak()'); // from here on
-		const one = await page.screenshot();
-		await page.sleep(1500);
-		assert(one !== (await page.screenshot()), 'the picture moves');
-		const loudest = await page.evaluate('fcop.peak()');
-		assert(loudest > 0.01, `it is heard (loudest sample ${loudest})`);
+		await page.sleep(2000);
+		const movie = await page.evaluate(`(() => {
+			const v = document.querySelector('video');
+			return v && { from: v.currentSrc, at: v.currentTime, heard: v.webkitAudioDecodedByteCount, volume: v.volume };
+		})()`);
+		assert(movie?.from.endsWith('.mp4'), `the copy plays (${JSON.stringify(movie)})`);
+		assert(movie.at > 1 && movie.heard > 0 && movie.volume > 0, `it goes on, with sound (${JSON.stringify(movie)})`);
+		assert.deepEqual(await page.evaluate(`__fetched.filter((u) => /(ea_logo|intro)\\.mpg/i.test(u))`), [], 'the originals are not downloaded');
 		if (process.env.SHOT) await writeFile(process.env.SHOT.replace('.png', '-movie.png'), Buffer.from(await page.screenshot(), 'base64'));
 	});
 	await skipMovies(page);
+	assert(await page.evaluate(`!document.querySelector('video')`), 'the player is gone');
 	// the first pictures are black: wait for one with the menu's detail (a black one packs small)
 	let shot = '';
 	for (const end = Date.now() + 90_000; shot.length <= 100_000 && Date.now() < end; ) {
@@ -143,6 +148,18 @@ try {
 		assert(white > 100, `its white text is there (${white} white pixels in the corner)`);
 	});
 
+	await part('a movie without a copy', async () => {
+		// BRIEFING: the original, decoded by the game, and heard
+		await page.click(339, 303);
+		await page.until('fcop.video()', 30_000);
+		await page.evaluate('fcop.peak()'); // from here on
+		await page.sleep(2000);
+		assert(await page.evaluate(`!document.querySelector('video')`), 'no player of the browser');
+		const loudest = await page.evaluate('fcop.peak()');
+		assert(loudest > 0.01, `it is heard (loudest sample ${loudest})`);
+	});
+	await skipMovies(page);
+
 	// out of sight and back, it goes on
 	await page.minimize();
 	await page.sleep(1500);
@@ -164,7 +181,7 @@ try {
 		new PerformanceObserver((list) => { for (const e of list.getEntries()) window.busy += e.duration; }).observe({ entryTypes: ['longtask'] });
 	})()`);
 	await page.click(484, 303);
-	await intoMission(page);
+	await page.until('fcop.depth()', 60_000);
 	await part('sound while the mission loads', async () => {
 		await page.sleep(8000);
 		const { scheduled, busy } = await page.evaluate('({ scheduled: window.scheduled, busy: window.busy })');
@@ -212,7 +229,7 @@ try {
 		await walking.click(160, 428); // "Ok"
 		await walking.until('!fcop.dialog()', 10_000);
 		await walking.click(484, 303);
-		await intoMission(walking);
+		await walking.until('fcop.depth()', 60_000);
 		await walking.sleep(5000);
 		const count = () => walking.evaluate('[fcop.blends(), fcop.frames(), performance.now()]');
 		const walk = (type) => walking.evaluate(`window.dispatchEvent(new KeyboardEvent('${type}', { code: 'ArrowUp', key: 'ArrowUp' }))`);
@@ -237,7 +254,6 @@ try {
 		await assault.sleep(1000);
 		await assault.click(484, 303);
 		for (let k = 0; k < 40; k++) {
-			await skip(assault);
 			await assault.mouseToFrame(100 + (k % 10) * 40, 200);
 			await assault.sleep(400);
 		}
@@ -290,4 +306,5 @@ try {
 } finally {
 	await browser.close();
 	server.kill();
+	await rm(temp, { recursive: true, force: true });
 }

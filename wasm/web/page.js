@@ -19,6 +19,67 @@ export function whenShown(handler) {
 	shown = handler;
 }
 
+// A movie's H.264 copy (`dshow`): the browser's own player over the game's picture. Clicks pass
+// through to the game, which skips the movie at one.
+let memory;
+let movie = null;
+let failed = false;
+let held = false;
+
+export function useMemory(m) {
+	memory = m;
+}
+
+export function movie_play(pointer, length, volume) {
+	movie_stop();
+	const path = new TextDecoder().decode(new Uint8Array(memory.buffer, pointer >>> 0, length).slice());
+	failed = held = false;
+	movie = document.createElement('video');
+	movie.id = 'movie';
+	movie.playsInline = true;
+	movie.volume = volume;
+	movie.onerror = () => (failed = true);
+	movie.src = `data/${path.split('/').map(encodeURIComponent).join('/')}`;
+	document.body.append(movie);
+	resume();
+}
+
+/** 0 playing, 1 at its end, 2 it cannot be played. */
+export function movie_state() {
+	if (failed || !movie) return 2;
+	return movie.ended ? 1 : 0;
+}
+
+export function movie_pause(on) {
+	held = !!on;
+	if (held) movie?.pause();
+	else resume();
+}
+
+export function movie_volume(volume) {
+	if (movie) movie.volume = volume;
+}
+
+export function movie_stop() {
+	movie?.pause();
+	movie?.remove();
+	movie = null;
+}
+
+function resume() {
+	if (!movie || held || document.hidden) return;
+	const playing = movie;
+	playing.play().catch((error) => {
+		// (stopped or paused before it began: not a failure)
+		if (error.name === 'AbortError' || playing !== movie) return;
+		console.warn(error);
+		failed = true;
+	});
+}
+
+// (a page out of sight is silent)
+globalThis.document?.addEventListener('visibilitychange', () => (document.hidden ? movie?.pause() : resume()));
+
 // The game's sound: buffers of its mixer's output, one after another, two ahead of the audio
 // clock. A buffer that is late (the page was busy) starts from now, never over the one before.
 const FRAMES = 2048;

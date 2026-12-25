@@ -7,6 +7,8 @@
 //!
 //! The movie is decoded by `crate::mpeg` on a thread of its own: its frames go to the window's
 //! video layer (`window::set_video`), its sound to the mixer's stream (`dsound::stream_*`).
+//! In the browser an H.264 copy beside it (`wasm/tools/movies.mjs`) is played instead, by the
+//! browser's own player, and the movie is not downloaded.
 
 use super::{Import, arg, com_new, host_path, log, mem, window};
 use crate::mpeg;
@@ -65,6 +67,9 @@ struct Graph {
     notify: (u32, u32, u32),
     events: VecDeque<(u32, u32, u32)>,
     player: Option<Player>,
+    /// the browser: the movie's H.264 copy on the server, and the movie
+    #[cfg(target_arch = "wasm32")]
+    copy: Option<(String, std::path::PathBuf)>,
 }
 
 struct Player {
@@ -162,6 +167,8 @@ fn co_create_instance(c: &mut Cpu) -> u32 {
         notify: (0, 0, 0),
         events: VecDeque::new(),
         player: None,
+        #[cfg(target_arch = "wasm32")]
+        copy: None,
     });
     query(iid, out)
 }
@@ -233,6 +240,15 @@ fn type_info_count(c: &mut Cpu) -> u32 {
 fn render_file(c: &mut Cpu) -> u32 {
     let name = wide_str(arg(c, 1));
     let path = host_path(&name);
+    #[cfg(target_arch = "wasm32")]
+    if let Some(copy) = crate::host::web::fs::beside(&path, "mp4") {
+        stop_player();
+        let mut g = graph();
+        let Some(g) = g.as_mut() else { return E_FAIL };
+        // (the size only places the video window: the picture fills the game's)
+        (g.skip, g.size, g.rect, g.movie, g.copy) = (false, (320, 240), [0, 0, 320, 240], None, Some((copy, path)));
+        return OK;
+    }
     let data = match crate::host::fs::read(&path) {
         Ok(d) => d,
         Err(e) => {
@@ -293,14 +309,20 @@ fn run(_: &mut Cpu) -> u32 {
         complete(g);
         return OK;
     }
+    let stop = Arc::new(AtomicBool::new(false));
+    let paused = Arc::new(AtomicBool::new(false));
+    let (s, p, volume) = (stop.clone(), paused.clone(), g.volume);
+    #[cfg(target_arch = "wasm32")]
+    if let Some((copy, movie)) = g.copy.clone() {
+        let thread = crate::host::thread::spawn_named("video", move || play_copy(&copy, &movie, &s, &p, volume));
+        g.player = Some(Player { stop, paused, thread });
+        return OK;
+    }
     let Some(movie) = g.movie.clone() else { return E_FAIL };
     if no_video() {
         complete(g);
         return OK;
     }
-    let stop = Arc::new(AtomicBool::new(false));
-    let paused = Arc::new(AtomicBool::new(false));
-    let (s, p, volume) = (stop.clone(), paused.clone(), g.volume);
     let thread = crate::host::thread::spawn_named("video", move || play(&movie, &s, &p, volume));
     g.player = Some(Player { stop, paused, thread });
     OK
@@ -505,6 +527,8 @@ fn put_volume(c: &mut Cpu) -> u32 {
         g.volume = v;
         if g.player.is_some() {
             super::dsound::stream_volume(v);
+            #[cfg(target_arch = "wasm32")]
+            window::movie::volume(v);
         }
     }
     OK
@@ -536,6 +560,39 @@ static BASIC_AUDIO: &[Import] = &[
 /// matter: the picture fills the window (`gl::Gl::draw`).
 fn on_screen() -> bool {
     graph().as_ref().is_some_and(|g| g.visible && g.rect[2] > 0 && g.rect[3] > 0)
+}
+
+/// Play a movie's H.264 copy with the browser's player until its end or `stop`; the movie itself
+/// when the browser cannot play the copy.
+#[cfg(target_arch = "wasm32")]
+fn play_copy(copy: &str, movie: &std::path::Path, stop: &AtomicBool, paused: &AtomicBool, volume: i32) {
+    use window::movie as player;
+    player::play(copy, volume);
+    let mut held = false;
+    while !stop.load(Ordering::Relaxed) {
+        if paused.load(Ordering::Relaxed) != held {
+            held = !held;
+            player::pause(held);
+        }
+        match player::state() {
+            player::PLAYING => crate::host::thread::sleep(Duration::from_millis(10)),
+            player::ENDED => break,
+            _ => {
+                player::stop();
+                log!("warn: video {copy} cannot be played; playing {}", movie.display());
+                if let Ok(data) = crate::host::fs::read(movie) {
+                    play(&mpeg::demux(&data), stop, paused, volume);
+                }
+                return;
+            }
+        }
+    }
+    player::stop();
+    if !stop.load(Ordering::Relaxed) {
+        if let Some(g) = graph().as_mut() {
+            complete(g);
+        }
+    }
 }
 
 /// Play a movie until its end or `stop`; at its end, queue EC_COMPLETE and post the notify

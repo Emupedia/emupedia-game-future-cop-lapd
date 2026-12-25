@@ -47,8 +47,8 @@ const error = console.error;
 console.error = () => {}; // the failed fetch is reported there
 await scheduler.run('selftest_files');
 console.error = error;
-assert.equal(glue.selftest_files_result(), 'read hello; listed GONE M2C M3A; missing no; gone no; written back yes');
-assert.deepEqual(fetched, ['FCopLAPD/Missions/M2C', 'FCopLAPD/Missions/GONE'], 'only what was opened is fetched');
+assert.equal(glue.selftest_files_result(), 'read hello; listed GONE M2C M3A; unread 1; missing no; gone no; written back yes');
+assert.deepEqual(fetched, ['FCopLAPD/Missions/M2C', 'FCopLAPD/Missions/GONE'], 'only what was read is fetched');
 
 // a later visit: the same size comes from what was kept, another size is fetched again
 fetched.length = 0;

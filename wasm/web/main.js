@@ -53,6 +53,7 @@ async function play() {
 	// the browser lets sound out only after a click or a key
 	for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, () => glue.resume_audio(), true);
 	const scheduler = drive(ex);
+	page.useMemory(ex.memory);
 	page.whenShown(glue.frame_shown);
 	page.whenSound(glue.mix_audio);
 	page.whenExited(() => {

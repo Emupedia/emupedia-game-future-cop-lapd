@@ -33,6 +33,14 @@ node wasm/tools/serve.mjs --data <game folder>    # then open http://127.0.0.1:8
 Chrome or Edge 137 or newer. The built site contains the game's program, so `wasm/build/` is not
 committed. The server only reads your folder and listens on this computer only.
 
+## Smaller movies
+
+`node wasm/tools/movies.mjs --data <folder holding FCopLAPD and Video>` makes H.264 copies of the game's
+movies in `build/movies` (needs ffmpeg): about half the size, with no visible difference. The server then
+offers them and the browser plays them with its own player, without downloading the originals. A movie
+without a copy plays as the original. The copies are made from your game's files: never share or commit
+them.
+
 ## The translator
 
 ```sh
@@ -59,7 +67,8 @@ node wasm/build.mjs --test                            # (FCOP_EXE as above)
 node --experimental-wasm-jspi wasm/test/boot.mjs      # loads and calls the translated game
 node --experimental-wasm-jspi wasm/test/threads.mjs   # paused threads; the clock while hidden
 node --experimental-wasm-jspi wasm/test/files.mjs     # fetching and writing files (made-up data)
-FCOP_DATA=<game folder> node wasm/test/menu.mjs       # the menu, in a hidden, muted Chrome (CHROME names it)
+node wasm/test/movies.mjs                             # the movies' copies and serving them (made-up movie, ffmpeg)
+FCOP_DATA=<game folder> node wasm/test/menu.mjs       # the menu, in a hidden, muted Chrome (CHROME names it; ffmpeg)
 ```
 
 `FCOP_MEASURE=1` makes the native game print, when it quits, how deep its calls nested and how far its heap grew.
