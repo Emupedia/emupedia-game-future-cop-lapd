@@ -30,7 +30,7 @@ pub struct Runner {
     pub store: Store<State>,
     enter: TypedFunc<(i32, i32), ()>,
     memory: wasmi::Memory,
-    guest_base: u32,
+    pub guest_base: u32,
 }
 
 fn cpu(c: &Caller<'_, State>, at: i32) -> *mut Cpu {
@@ -108,6 +108,11 @@ impl Runner {
     pub fn set_countdown(&mut self, n: u32) {
         self.store.data_mut().refill = n;
         self.memory.data_mut(&mut self.store)[COUNTDOWN_AT as usize..][..4].copy_from_slice(&n.to_le_bytes());
+    }
+
+    /// Put `bytes` at linear address `at`.
+    pub fn write(&mut self, at: u32, bytes: &[u8]) {
+        self.memory.data_mut(&mut self.store)[at as usize..][..bytes.len()].copy_from_slice(bytes);
     }
 
     pub fn bytes(&self) -> &[u8] {

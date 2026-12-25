@@ -200,3 +200,71 @@ fn the_report_gives_each_functions_locals() {
     let second = *t.report.locals.keys().nth(1).unwrap();
     assert!(t.report.locals[&TEXT] > t.report.locals[&second]);
 }
+
+/// Rewrites where the switch's table is (never run here).
+fn patches_the_table(a: &mut CodeAssembler) -> Result<(), IcedError> {
+    a.mov(dword_ptr(u64::from(TEXT) + 8), TEXT + 0x2c)?;
+    a.ret()?;
+    Ok(())
+}
+
+#[test]
+fn a_rewritten_table_address_keeps_the_search() {
+    let t = translated(&[("switch", switch_then_loop as Snippet), ("patch", patches_the_table)], &[], &options()).unwrap();
+    assert!(t.report.tangled.contains(&TEXT), "the search must stay: {:x?}", t.report.tangled);
+}
+
+/// Two ways into one loop, so its blocks cannot nest and the fallback loop runs them:
+/// `f(side, count)` adds 1 at `a` and 100 at `b`, starting at `b` when `side` is not 0.
+fn two_entries(a: &mut CodeAssembler) -> Result<(), IcedError> {
+    let mut at_a = a.create_label();
+    let mut at_b = a.create_label();
+    let mut out = a.create_label();
+    a.mov(ecx, dword_ptr(esp + 8))?;
+    a.xor(edx, edx)?;
+    a.cmp(dword_ptr(esp + 4), 0)?;
+    a.jne(at_b)?;
+    a.set_label(&mut at_a)?;
+    a.add(edx, 1)?;
+    a.dec(ecx)?;
+    a.jz(out)?;
+    a.set_label(&mut at_b)?;
+    a.add(edx, 100)?;
+    a.dec(ecx)?;
+    a.jnz(at_a)?;
+    a.set_label(&mut out)?;
+    a.mov(eax, edx)?;
+    a.ret()?;
+    Ok(())
+}
+
+#[test]
+fn a_loop_with_two_entries_runs_alike() {
+    let snippets = [("two", two_entries as Snippet)];
+    assert_eq!(translated(&snippets, &[], &options()).unwrap().report.tangled, [TEXT]);
+    let g = Guest::new(&snippets);
+    for (side, count, want) in [(0, 1, 1), (0, 4, 202), (1, 1, 100), (1, 4, 202)] {
+        assert_eq!(g.call(0, &[side, count]).r[EAX], want);
+    }
+}
+
+/// Memory through a register, with and without a displacement.
+fn through_a_register(a: &mut CodeAssembler) -> Result<(), IcedError> {
+    a.mov(esi, dword_ptr(esp + 4))?;
+    a.mov(eax, dword_ptr(esi))?;
+    a.add(eax, dword_ptr(esi + 4))?;
+    a.mov(dword_ptr(esi + 8), eax)?;
+    a.mov(dword_ptr(esi), edx)?;
+    a.ret()?;
+    Ok(())
+}
+
+#[test]
+fn addresses_in_registers_work_at_the_shipped_guest_base() {
+    let (image, ranges) = assemble(&[("through", through_a_register as Snippet)]);
+    let g = Guest::from_image_at(image, ranges, 0x1_0000);
+    g.mem.wr32(SCRATCH, 5);
+    g.mem.wr32(SCRATCH + 4, 7);
+    assert_eq!(g.call(0, &[SCRATCH]).r[EAX], 12);
+    assert_eq!(g.mem.rd32(SCRATCH + 8), 12);
+}

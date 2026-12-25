@@ -93,7 +93,7 @@ fn instruction(a: &mut CodeAssembler, r: &mut Rng) -> Result<(), IcedError> {
         }};
     }
 
-    match pick(40) {
+    match pick(41) {
         0 => binary!(add),
         1 => binary!(adc),
         2 => binary!(sub),
@@ -233,6 +233,20 @@ fn instruction(a: &mut CodeAssembler, r: &mut Rng) -> Result<(), IcedError> {
             }
             a.fstp(qword_ptr(at & !7))?;
         }
+        39 => {
+            // floats as they lie in memory, payload NaNs among them, through arithmetic. The
+            // other operand is an integer, never a NaN: which of two NaNs an add or a multiply
+            // keeps is left open by WebAssembly, and compilers swap the operands
+            a.fld(m32)?;
+            a.fild(dword_ptr(at ^ 4))?;
+            match pick(4) {
+                0 => a.faddp(st1, st0)?,
+                1 => a.fsubp(st1, st0)?,
+                2 => a.fmulp(st1, st0)?,
+                _ => a.fdivp(st1, st0)?,
+            }
+            a.fstp(m32)?;
+        }
         _ => a.test(x8, (imm & 0xff) as i32)?,
     }
     Ok(())
@@ -240,6 +254,16 @@ fn instruction(a: &mut CodeAssembler, r: &mut Rng) -> Result<(), IcedError> {
 
 #[test]
 fn random_instructions_run_alike() {
+    fuzz(0);
+}
+
+/// The offset the tool ships with: the module's memory is its own, the guest at 0x1_0000.
+#[test]
+fn random_instructions_run_alike_at_the_shipped_guest_base() {
+    fuzz(0x1_0000);
+}
+
+fn fuzz(guest_base: u32) {
     let seed: u64 = std::env::var("FUZZ_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(0x1234_5678_9abc_def1);
     let mut r = Rng(seed);
     let mut data = Vec::new();
@@ -264,7 +288,7 @@ fn random_instructions_run_alike() {
     }
     let n = data.len() as u32;
     let img = Image { data, base: 0x400000, entry: TEXT, sections: vec![Section { name: ".text".into(), va: TEXT, vsize: n, raw: 0, rsize: n }] };
-    let g = Guest::from_image(img, ranges);
+    let g = Guest::from_image_at(img, ranges, guest_base);
 
     // edge values: integers, floats, NaNs with payloads (quiet, signalling, negative)
     let edges = [0u32, 1, 2, 0x7f, 0x80, 0xff, 0x100, 0x7fff, 0x8000, 0xffff, 0x10000, 0x7fff_ffff, 0x8000_0000, 0xffff_fffe, 0xffff_ffff, 0x3f80_0000, 0x7f80_0000, 0x7fc0_0000, 0x7f80_0001, 0xffc0_0000, 0x7ff0_0000, 0xfff8_0001];

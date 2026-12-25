@@ -44,6 +44,12 @@ impl Guest {
 
     /// Recompile an image built by hand (the fuzz test's).
     pub fn from_image(img: Image, ranges: Vec<(u32, u32, String)>) -> Guest {
+        Guest::from_image_at(img, ranges, 0)
+    }
+
+    /// As `from_image`, the translated module's guest at `guest_base` of its linear memory
+    /// (0: the guest's own memory).
+    pub fn from_image_at(img: Image, ranges: Vec<(u32, u32, String)>, guest_base: u32) -> Guest {
         let n = img.data.len() as u32;
         let mut code = Code::new(&img);
         let prog = Program::build(&mut code, &ranges);
@@ -55,9 +61,9 @@ impl Guest {
         // before anything is written: the engine clears the memory it is given
         #[cfg(feature = "translate")]
         let module = {
-            let opts = fcop::translate::Options { guest_base: 0, table_base: 0, ..Default::default() };
+            let opts = fcop::translate::Options { guest_base, table_base: 0, ..Default::default() };
             let t = fcop::translate::translate(&prog, &smc, &mut code, &[], &opts).unwrap_or_else(|e| panic!("translate: {e}"));
-            std::cell::RefCell::new(translated::Runner::shared(&mem, &t))
+            std::cell::RefCell::new(if guest_base == 0 { translated::Runner::shared(&mem, &t) } else { translated::Runner::own_memory(&t) })
         };
         mem.map(TEXT, TEXT + n);
         mem.slice(TEXT, n as usize).copy_from_slice(&img.data);
@@ -94,8 +100,13 @@ impl Guest {
 
     /// The memory the tests use: code, the top of the stack, scratch.
     #[cfg(feature = "translate")]
+    fn places(&self) -> [(u32, u32); 3] {
+        [(TEXT, self.code), (STACK_HI - 0x1_0000, 0x1_0000), (SCRATCH, 0x1000)]
+    }
+
+    #[cfg(feature = "translate")]
     fn regions(&self) -> Vec<Vec<u8>> {
-        [(TEXT, self.code), (STACK_HI - 0x1_0000, 0x1_0000), (SCRATCH, 0x1000)].iter().map(|&(a, n)| self.mem.slice(a, n as usize).to_vec()).collect()
+        self.places().iter().map(|&(a, n)| self.mem.slice(a, n as usize).to_vec()).collect()
     }
 
     #[cfg(feature = "translate")]
@@ -112,10 +123,21 @@ impl Guest {
         let mut second: Cpu = unsafe { std::ptr::read(cpu) };
         self.c.call(cpu, addr);
         let native = self.regions();
-        self.restore(&before);
-        self.module.borrow_mut().call(&mut second, addr);
+        let mut module = self.module.borrow_mut();
+        let base = module.guest_base;
+        let translated = if base == 0 {
+            self.restore(&before);
+            module.call(&mut second, addr);
+            self.regions()
+        } else {
+            for (bytes, (a, _)) in before.iter().zip(self.places()) {
+                module.write(base + a, bytes);
+            }
+            module.call(&mut second, addr);
+            self.places().iter().map(|&(a, n)| module.bytes()[(base + a) as usize..][..n as usize].to_vec()).collect()
+        };
         assert_eq!(state(cpu), state(&second), "registers differ after {addr:#x} (machine code left, translated right)");
-        assert!(native == self.regions(), "memory differs after {addr:#x}");
+        assert!(native == translated, "memory differs after {addr:#x}");
     }
 }
 

@@ -1136,10 +1136,12 @@ impl<'a, 'f> Lifter<'a, 'f> {
         true
     }
 
-    /// Discovery proved the table of the jump at `ip` complete, and the game does not rewrite
-    /// the range check the proof relies on (the two instructions before it).
+    /// Discovery proved the table of the jump at `ip` complete, and the game rewrites neither the
+    /// table's address (in the jump) nor the range check the proof relies on (the two
+    /// instructions before it).
     fn proven_table(&self, ip: u32) -> bool {
-        self.f.proven.contains(&ip) && !self.f.ins.range(..ip).rev().take(2).any(|a| self.smc.imm.contains_key(a) || self.smc.variants.contains_key(a))
+        let check_rewritten = self.f.ins.range(..ip).rev().take(2).any(|a| self.smc.imm.contains_key(a) || self.smc.variants.contains_key(a));
+        self.f.proven.contains(&ip) && !self.smc.disp.contains_key(&ip) && !check_rewritten
     }
 
     /// next + the rewritten offset of a jump or call
