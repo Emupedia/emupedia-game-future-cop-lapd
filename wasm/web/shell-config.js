@@ -9,6 +9,68 @@ const SAVED_HELP = 'The games saved in this browser, exporting and importing the
 const ASK_LEAVE = 'On (the default): while the game runs, closing or reloading the page (Ctrl+W, F5, the cross of the tab) makes the browser ask first, so one wrong key does not lose the mission you are in; and where the browser lets a page stop it (in fullscreen), Ctrl+W, Ctrl+T and Ctrl+N reach the game. Off: the page closes at once.';
 const FORGET = 'Forget everything this browser keeps for Future Cop?\n\nIt deletes your saved games, settings and keys, and what this page remembers (its volume, its choices). The downloaded game files stay.\n\nThis cannot be undone.';
 
+// the running game's settings (platform::shell), null until it has started
+const gameState = (glue) => {
+	const s = glue.shell_state();
+	return s ? JSON.parse(s) : null;
+};
+
+// the game's volumes, its 0...127 as the bar's 0...100: the index is the game's (effects, music,
+// movies)
+const percent = (value) => Math.round((value * 100) / 127);
+const VOLUMES = [
+	['music', 'Music', 1, "How loud the music is: the game's Audio screen has the same slider."],
+	['sfx', 'Sound FX', 0, "How loud the sound effects are: the game's Audio screen has the same slider."],
+	['movies', 'Movies', 2, "How loud the movies are: the game's Audio screen has the same slider."],
+];
+const volumes = (glue) =>
+	VOLUMES.map(([id, label, which, help]) => ({
+		id,
+		label,
+		help,
+		dflt: 50,
+		get: () => {
+			const s = gameState(glue);
+			return s ? percent(s.volumes[which]) : null;
+		},
+		set: (value) => glue.shell_volume(which, Math.round((value * 127) / 100)),
+	}));
+
+// the game's frame rates (Preferences has them; unlimited is left out: a page shows no more than
+// the screen does), and the screen's
+const FRAME_RATES = [
+	{ value: '0', label: 'Original (37.5)', help: "The game's own 37.5 pictures a second." },
+	...[60, 75, 100, 120, 144, 165, 240, 300].map((fps) => ({ value: String(fps), label: `${fps} fps`, help: `${fps} pictures a second, drawn between the game's own steps; no more than your screen shows.` })),
+	{ value: 'display', label: 'Display rate', display: true, help: "Your screen's rate (the highest of the game's rates up to it). The default." },
+];
+const frameRate = (glue) => ({
+	choices: FRAME_RATES,
+	dflt: 'display',
+	set: (value) => glue.shell_frame_rate(value === 'display' ? undefined : Number(value)),
+});
+
+/** The shell's Frame rate choice kept equal to the game's, which is the truth (it can be changed in
+ * Preferences too). Once the game has started, its choices are given to it (Scale among them). */
+export function followGame(shell, glue) {
+	let applied = false;
+	setInterval(() => {
+		const s = gameState(glue);
+		if (!s) return;
+		const rate = s.frameRate === null ? 'display' : String(s.frameRate);
+		if (!applied) {
+			shell.prefs.set('framerate', rate);
+			shell.picture.apply();
+			applied = true;
+		}
+		const select = document.getElementById('smooth');
+		if (select && select.value !== rate) {
+			shell.prefs.set('framerate', rate);
+			select.value = rate;
+			select.dispatchEvent(new Event('refresh', { bubbles: true }));
+		}
+	}, 500);
+}
+
 /** Forget data: the kept files and the shell's choices. */
 async function forgetEverything(files) {
 	files.freeze();
@@ -39,7 +101,9 @@ export function shellOptions({ canvas, glue, sizer, files }) {
 		id: SHELL_ID,
 		canvas,
 		// Scale: the size the game draws at, down to the smallest it can
-		picture: { size: sizer.ask, density: () => window.devicePixelRatio || 1, min: { width: 640, height: 480 }, renderer: 'WebGL 2' },
+		picture: { size: sizer.ask, density: () => window.devicePixelRatio || 1, min: { width: 640, height: 480 }, renderer: 'WebGL 2', frameRate: frameRate(glue) },
+		volumes: volumes(glue),
+		volumesWatch: 500, // (the game's Audio screen moves them too)
 		aspect: true,
 		capture: false, // (the game does not turn with the mouse)
 		frames: () => glue.frames(),

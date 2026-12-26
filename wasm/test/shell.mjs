@@ -164,6 +164,45 @@ try {
 	await u.evaluate('fcop.settings.reset()');
 	await u.until(`JSON.parse(fcop.settings.state()).keys[0][0] === 38`, 5_000);
 
+	// volumes and frame rate in the panel, one value with the game's own screens
+	const w = await visit();
+	await set(w, 'vol-music', '50', 'input');
+	await w.until(keptHas('registry.txt', 'MusicVolume = dword:00000040'), 5_000);
+	await set(w, 'vol-music', '100', 'input');
+	await w.until(keptHas('registry.txt', 'MusicVolume = dword:0000007f'), 5_000);
+	// the game's own Audio screen moves the bar's slider
+	await w.click(158, 244);
+	await w.until('fcop.dialog()', 10_000);
+	await w.click(209, 208); // "Audio"
+	await w.sleep(1000);
+	await w.click(265, 194); // the left end of Music Volume
+	await w.click(159, 379); // "Ok"
+	await w.until(`Number(document.getElementById('vol-music').value) < 10`, 5_000);
+	// Preferences' frame rate shows in the bar
+	await w.click(418, 323); // "Frame Rate"
+	await w.sleep(800);
+	await w.click(418, 337); // "Original"
+	await w.click(160, 428); // "Ok"
+	await w.until(`document.getElementById('smooth').value === '0'`, 5_000);
+	// and the bar's choice is the game's
+	await set(w, 'smooth', '60');
+	await w.until(keptHas('registry.txt', 'FrameRate = dword:0000003c'), 5_000);
+	await set(w, 'smooth', '0');
+	await w.until(keptHas('registry.txt', 'FrameRate = dword:00000000'), 5_000);
+	await w.click(484, 303); // START
+	await w.until('fcop.depth()', 60_000);
+	await w.sleep(5000);
+	const count = () => w.evaluate('[fcop.frames(), performance.now()]');
+	const [first, at] = await count();
+	await w.sleep(4000);
+	const [later, then] = await count();
+	const rate = (later - first) / ((then - at) / 1000);
+	assert(rate > 34 && rate < 41, `the original rate (${rate.toFixed(1)} pictures a second)`);
+	// a new visit has both
+	const again = await visit();
+	await again.until(`document.getElementById('smooth').value === '0'`, 5_000);
+	await again.until(`Number(document.getElementById('vol-music').value) < 10`, 5_000);
+
 	// leaving a running game is asked about first
 	await p.open('about:blank');
 	assert.deepEqual(p.asked, ['beforeunload'], 'the shell asks before the page is left');

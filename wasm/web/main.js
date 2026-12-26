@@ -41,7 +41,7 @@ async function play() {
 	if (missing.length) return say(`This browser cannot run the game: it lacks ${missing.join(' and ')}. Try a current Chrome or Edge.`);
 	say('Loading the game…');
 	// (only now: these need what was just checked)
-	const [glue, { drive }, files, page, { createCanvasShell }, { shellOptions }] = await Promise.all([import('./fcop.js'), import('./sched.js'), import('./files.js'), import('./page.js'), import('./shell/canvas-shell.js'), import('./shell-config.js')]);
+	const [glue, { drive }, files, page, { createCanvasShell }, { shellOptions, followGame }] = await Promise.all([import('./fcop.js'), import('./sched.js'), import('./files.js'), import('./page.js'), import('./shell/canvas-shell.js'), import('./shell-config.js')]);
 	const { createSizer } = await import('./sizer.js');
 	const ex = await glue.default();
 	const list = await fetch('data/manifest.json', { cache: 'no-store' });
@@ -85,12 +85,7 @@ async function play() {
 	shell.show();
 	shell.start();
 	events(glue, scheduler, sizer);
-	// the Scale and Frame rate choices are given to the game once it draws
-	const drawn = setInterval(() => {
-		if (!glue.frames()) return;
-		clearInterval(drawn);
-		shell.picture.apply();
-	}, 100);
+	followGame(shell, glue);
 	say('');
 	await scheduler.run('start');
 }
