@@ -909,7 +909,11 @@ Open:
       `controls.txt`, `gamepad.txt`) goes to localStorage as the file is closed and is put back before the game
       starts, over the server's file (`host::web::fs`, `files.js`). A page never quits, so the game's writers
       of its settings (0x408e70, 0x409020) run as Preferences and Audio close. `wasm/test/saves.mjs`.
-- [ ] Later: menu music, gamepads, fullscreen, comparing real play, the EmuShell page, publishing, effects.
+- [x] The Emupedia Shell around the game (`wasm/shell`, a submodule; `createCanvasShell`,
+      `wasm/web/shell-config.js`): the bar and panel, volume, Scale, aspect, screen effects, Saved Data, and the
+      game's volumes, frame rate and keys, one value with its Preferences (`platform::shell`, applied at the
+      game's message pumps). `wasm/test/shell.mjs`.
+- [ ] Later: menu music, gamepads, comparing real play, publishing, effects.
 - Known: an x87 add or multiply of two NaNs may keep the other NaN's payload than the machine code.
 - Minor: the 50,000-locals check does not count the parameter; `translate`'s refusal prints the expected
   SHA-256 as if it were the file's and a failed run leaves older output; `heap_top` sits under `alloc`'s

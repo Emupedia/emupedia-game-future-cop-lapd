@@ -58,7 +58,7 @@ async function play() {
 	for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, () => glue.resume_audio(), true);
 	const scheduler = drive(ex);
 	const sizer = createSizer(canvas, glue.resize);
-	const shell = createCanvasShell(shellOptions({ canvas, glue, sizer, files }));
+	const shell = createCanvasShell(shellOptions({ canvas, glue, sizer, files, refresh: () => shell.bar.refresh() }));
 	shell.sound.attach(page.sound());
 	page.sound().setVolume(shell.sound.volume);
 	page.sound().setMuted(shell.sound.muted);
@@ -75,7 +75,7 @@ async function play() {
 	const measured = displayHz().then(glue.set_display_hz);
 	await Promise.race([measured, new Promise((done) => setTimeout(done, 1000))]);
 	// (for the checks: only test builds have these)
-	if (glue.smoke) window.fcop = { video: glue.video_shown, frames: glue.frames, dialog: glue.dialog_open, depth: glue.depth_buffer, audio: glue.audio_callbacks, peak: glue.audio_peak, blends: glue.animation_blends, level: page.volumeLevel, has: glue.dialog_has, render: glue.render_size, shell };
+	if (glue.smoke) window.fcop = { video: glue.video_shown, frames: glue.frames, dialog: glue.dialog_open, depth: glue.depth_buffer, audio: glue.audio_callbacks, peak: glue.audio_peak, blends: glue.animation_blends, level: page.volumeLevel, has: glue.dialog_has, render: glue.render_size, player: glue.player_position, shell };
 	if (glue.smoke) window.fcop.settings = { state: glue.shell_state, volume: glue.shell_volume, frameRate: glue.shell_frame_rate, bind: glue.shell_bind, reset: glue.shell_reset_keys, vk: glue.shell_vk };
 	// the game opens with its movies, and the browser lets them be heard only after a click or
 	// a key: it starts then. (Listening for the game's input only after that keeps the click

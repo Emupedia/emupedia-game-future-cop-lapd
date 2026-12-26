@@ -203,6 +203,46 @@ try {
 	await again.until(`document.getElementById('smooth').value === '0'`, 5_000);
 	await again.until(`Number(document.getElementById('vol-music').value) < 10`, 5_000);
 
+	// keys, redefined from the bar: the robot walks with the new one, and How to play
+	const x = await visit();
+	const openKeys = async (page) => {
+		if (await page.evaluate(`document.getElementById('b-settings').getAttribute('aria-expanded') === 'true'`)) await openPanel(page);
+		await openPanel(page);
+		for (const text of ['Controls', 'Keyboard controls', 'Redefine keyboard keys']) assert(await row(page, text), text);
+	};
+	const forward = (page) => page.evaluate(`[...document.querySelectorAll('#bar-panel .prow')].find((r) => r.textContent.includes('Move forward'))?.textContent ?? ''`);
+	const bound = `JSON.parse(fcop.settings.state()).keys[0][0]`;
+	await x.until('fcop.settings.state()', 10_000);
+	await openKeys(x);
+	assert(await row(x, 'Move forward'), 'its row');
+	await x.key('KeyI', 73, 'i');
+	await x.until(`${bound} === 73`, 5_000);
+	await openPanel(x); // closes it
+	await x.click(484, 303); // START
+	await x.until('fcop.depth()', 60_000);
+	await x.sleep(8000);
+	const place = () => x.evaluate('Array.from(fcop.player())');
+	const moved = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]) / 4096;
+	const still = await place();
+	await x.sleep(2000);
+	assert(moved(still, await place()) < 0.05, 'standing still');
+	await x.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyI', key: 'i' }))`);
+	await x.sleep(3000);
+	await x.evaluate(`window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyI', key: 'i' }))`);
+	const walked = moved(still, await place());
+	assert(walked > 0.5, `the robot walks with the new key (${walked.toFixed(2)})`);
+	const y = await visit();
+	await y.until(`${bound} === 73`, 10_000);
+	await openKeys(y);
+	assert(await row(y, 'Reset the keys'), 'the reset row');
+	await y.until(`${bound} === 38`, 5_000);
+	await y.sleep(1000);
+	assert((await forward(y)).includes('Up arrow'), 'the panel shows the default again');
+	await openPanel(y);
+	await openPanel(y);
+	assert(await row(y, 'How to play'), 'How to play');
+	assert(await y.evaluate(`document.getElementById('bar-panel').textContent.includes('pause menu')`), 'it names the pause key');
+
 	// leaving a running game is asked about first
 	await p.open('about:blank');
 	assert.deepEqual(p.asked, ['beforeunload'], 'the shell asks before the page is left');

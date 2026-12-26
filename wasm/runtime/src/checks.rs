@@ -55,6 +55,17 @@ pub fn render_size() -> Vec<u32> {
     vec![w, h]
 }
 
+/// The first player's place in the mission (20.12 fixed point), empty outside one.
+#[wasm_bindgen]
+pub fn player_position() -> Vec<i32> {
+    let m = platform::mem();
+    let actor = m.rd32(Us(0x511fd0).at());
+    if actor == 0 {
+        return Vec::new();
+    }
+    (0..3).map(|k| m.rd32(actor + 0x50 + 4 * k) as i32).collect()
+}
+
 #[wasm_bindgen]
 pub fn dialog_open() -> bool {
     platform::dialog::any_open()

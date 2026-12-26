@@ -1,6 +1,7 @@
 // What the page tells the Emupedia shell (wasm/shell, see createCanvasShell in its
 // web/canvas-shell.js) about the game.
 
+import { createGameKeys } from './game-keys.js';
 import { createSavedData, savedGames } from './saved-data.js';
 
 const SHELL_ID = 'fcop';
@@ -94,14 +95,29 @@ const ABOUT = `<section class="about-block" data-about="game">
 	<p>This page runs the native Rust port of the game, built for the browser. The saved games and settings stay in this browser.</p>
 </section>`;
 
+// How to play, besides what the shell draws from the bindings
+const howToMore = (kit) =>
+	`<section class="how-sec"><h3>The game</h3><ul class="how-keys">${kit.row(kit.capCode('Escape', 'Esc'), 'The pause menu in a mission')}${kit.row(kit.capCode('Space', 'Space'), 'Skips a movie; so does a click')}</ul><p class="how-note">The menus are used with the mouse.</p></section>`;
+
 /** The options createCanvasShell takes. `canvas`: the game's; `glue`: the runtime; `sizer`:
- * the canvas's size (sizer.js); `files`: the kept files (files.js). */
-export function shellOptions({ canvas, glue, sizer, files }) {
+ * the canvas's size (sizer.js); `files`: the kept files (files.js); `refresh()`: draws the
+ * settings panel again. */
+export function shellOptions({ canvas, glue, sizer, files, refresh }) {
 	return {
 		id: SHELL_ID,
 		canvas,
 		// Scale: the size the game draws at, down to the smallest it can
 		picture: { size: sizer.ask, density: () => window.devicePixelRatio || 1, min: { width: 640, height: 480 }, renderer: 'WebGL 2', frameRate: frameRate(glue) },
+		keys: createGameKeys({
+			state: () => gameState(glue),
+			bind: (player, action, key) => glue.shell_bind(player, action, key),
+			// (the game takes its default keys at its next message pump: the panel then)
+			reset: () => {
+				glue.shell_reset_keys();
+				setTimeout(refresh, 300);
+			},
+			vk: (code) => glue.shell_vk(code),
+		}),
 		volumes: volumes(glue),
 		volumesWatch: 500, // (the game's Audio screen moves them too)
 		aspect: true,
@@ -113,6 +129,9 @@ export function shellOptions({ canvas, glue, sizer, files }) {
 			texts: { askLeave: ASK_LEAVE },
 			data: createSavedData(files),
 			menu: {
+				howTo: { more: howToMore },
+				// (icons the shell has, for the rows the game adds: the About row's is the Game section's too)
+				icons: { Music: 'note', 'Sound FX': 'sparkles', Movies: 'video', 'About Future Cop': 'shield' },
 				// the Game section: Saved Data, which says how many games are saved and opens them,
 				// with Export data, Import data and Forget data
 				game: {
