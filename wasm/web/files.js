@@ -1,9 +1,12 @@
-// The page's side of the runtime's file reads (src/host/web/fs.rs): a data file is fetched when
-// the game first opens it, and kept in the browser's cache under its size and time of change.
+// The page's side of the runtime's files (src/host/web/fs.rs): a data file is fetched when the
+// game first reads it, and kept in the browser's cache under its size and time of change. What
+// the game writes (saves, settings) is kept in the browser's storage, for the next visit.
 let memory;
 let arrived;
 let failed;
 let cache; // Cache Storage, or what configure() gave
+let storage; // localStorage, or what configure() gave
+const KEPT = 'fcop-file:'; // (the origin's storage is shared with its other pages)
 let changed = new Map(); // path -> when the server's file last changed
 let fetcher = async (path) => {
 	const response = await fetch(`data/${encoded(path)}`);
@@ -14,9 +17,9 @@ let fetcher = async (path) => {
 const encoded = (path) => path.split('/').map(encodeURIComponent).join('/');
 
 /** memory, the runtime's `file_arrived` and `file_failed`, and the files' times of change; tests
- *  also give cache and fetcher. */
+ *  also give cache, fetcher and storage. */
 export function configure(options) {
-	({ memory, arrived, failed, cache } = options);
+	({ memory, arrived, failed, cache, storage } = options);
 	changed = options.changed ?? changed;
 	fetcher = options.fetcher ?? fetcher;
 }
@@ -39,8 +42,48 @@ export async function load(path, size, stamp = changed.get(path) ?? 0) {
 	return bytes;
 }
 
+// (a browser that keeps nothing for this page refuses even the look)
+function kept_in() {
+	try {
+		return storage ?? globalThis.localStorage;
+	} catch (error) {
+		console.warn(`saves and settings are not kept: ${error.message}`);
+		return undefined;
+	}
+}
+
+const text = (pointer, length) => new TextDecoder().decode(new Uint8Array(memory.buffer, pointer >>> 0, length).slice());
+
+/** The game wrote the file at `path`: it is stored, as base64. */
+export function keep(path, length, data, size) {
+	const name = text(path, length);
+	const bytes = new Uint8Array(memory.buffer, data >>> 0, size);
+	let binary = '';
+	for (let at = 0; at < size; at += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(at, at + 0x8000));
+	try {
+		kept_in()?.setItem(KEPT + name, btoa(binary));
+	} catch (error) {
+		console.warn(`${name} is not kept: ${error.message}`);
+	}
+}
+
+export function forget(path, length) {
+	kept_in()?.removeItem(KEPT + text(path, length));
+}
+
+/** The files kept from earlier visits, as [path, bytes]. */
+export function kept() {
+	const from = kept_in();
+	const files = [];
+	for (let i = 0; i < (from?.length ?? 0); i++) {
+		const key = from.key(i);
+		if (key.startsWith(KEPT)) files.push([key.slice(KEPT.length), Uint8Array.from(atob(from.getItem(key)), (c) => c.charCodeAt(0))]);
+	}
+	return files;
+}
+
 export function request(id, pointer, length, size) {
-	const path = new TextDecoder().decode(new Uint8Array(memory.buffer, pointer >>> 0, length).slice());
+	const path = text(pointer, length);
 	load(path, size).then(
 		(bytes) => arrived(id, bytes),
 		(error) => {

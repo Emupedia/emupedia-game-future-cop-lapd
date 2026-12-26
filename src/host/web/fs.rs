@@ -1,7 +1,8 @@
 //! Files in the browser, with `std::fs`'s names for what the platform layer uses: the game data
-//! the server has (the page's manifest) and what the game writes, which stays in memory. A data
-//! file is fetched when first read (`wasm/web/files.js`), and the thread waits for it: the game
-//! opens each movie just to see that it is there.
+//! the server has (the page's manifest) and what the game writes. A data file is fetched when
+//! first read (`wasm/web/files.js`), and the thread waits for it: the game opens each movie just
+//! to see that it is there. What the game writes (saves, settings) the page keeps in the
+//! browser's storage, and puts back before the next visit's game starts (`restore`).
 //!
 //! The data folder is `/data`; the game's folder is `/data/FCopLAPD`.
 
@@ -20,6 +21,10 @@ unsafe extern "C" {
     /// fetch the data file at the path of `length` bytes at `path`; answer `id` with
     /// `arrived` or `failed`
     fn request(id: u32, path: *const u8, length: usize, size: u32);
+    /// keep a file the game wrote, for the next visit
+    fn keep(path: *const u8, length: usize, data: *const u8, size: usize);
+    /// the game removed it
+    fn forget(path: *const u8, length: usize);
 }
 
 /// A file's bytes, shared by every handle open on it.
@@ -75,6 +80,13 @@ pub fn set_manifest(json: &str) -> Result<(), String> {
     s.tree = tree;
     s.held.clear();
     Ok(())
+}
+
+/// A file kept from an earlier visit, put back before the game starts.
+pub fn restore(path: &str, data: Vec<u8>) {
+    let mut s = store();
+    s.tree.add_file(path, data.len() as u64);
+    s.held.insert(path.to_ascii_lowercase(), Arc::new(Mutex::new(data)));
 }
 
 /// The page's answer to a `request`.
@@ -160,15 +172,20 @@ impl OpenOptions {
             s.held.insert(path.to_ascii_lowercase(), data.clone());
             data
         };
+        let mut changed = false;
+        let mut emptied = |path: &str| {
+            changed = true;
+            empty(path)
+        };
         let (data, path, size) = match found {
             Some((_, _, true)) => return Err(io::Error::other(format!("{}: a folder", p.display()))),
             Some(_) if self.create_new => return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{}: there already", p.display()))),
-            Some((path, _, false)) if self.truncate && self.write => (Some(empty(&path)), path, 0),
+            Some((path, _, false)) if self.truncate && self.write => (Some(emptied(&path)), path, 0),
             Some((path, size, false)) => (None, path, size),
-            None if (self.create || self.create_new) && self.write => (Some(empty(&path)), path, 0),
+            None if (self.create || self.create_new) && self.write => (Some(emptied(&path)), path, 0),
             None => return Err(not_found(p)),
         };
-        Ok(File { data: data.map(OnceLock::from).unwrap_or_default(), path, size, at: 0, read: self.read, write: self.write })
+        Ok(File { data: data.map(OnceLock::from).unwrap_or_default(), path, size, at: 0, read: self.read, write: self.write, changed })
     }
 }
 
@@ -182,6 +199,25 @@ pub struct File {
     at: u64,
     read: bool,
     write: bool,
+    /// written to: kept for the next visit when closed
+    changed: bool,
+}
+
+/// What was written is kept, unless the file was removed or emptied anew meanwhile.
+impl Drop for File {
+    fn drop(&mut self) {
+        let Some(data) = self.data.get().filter(|_| self.changed) else { return };
+        let path = {
+            let s = store();
+            let there = s.held.get(&self.path.to_ascii_lowercase()).is_some_and(|held| Arc::ptr_eq(held, data));
+            // (as the tree has it: one name for a file, however the game spells it)
+            s.tree.get(&self.path).filter(|_| there).map(|e| e.path.to_string())
+        };
+        if let Some(path) = path {
+            let data = bytes(data);
+            unsafe { keep(path.as_ptr(), path.len(), data.as_ptr(), data.len()) };
+        }
+    }
 }
 
 impl File {
@@ -222,11 +258,12 @@ impl File {
         Ok(())
     }
 
-    pub fn set_len(&self, length: u64) -> io::Result<()> {
+    pub fn set_len(&mut self, length: u64) -> io::Result<()> {
         if !self.write {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         bytes(self.data()?).resize(length as usize, 0);
+        self.changed = true;
         store().tree.add_file(&self.path, length);
         Ok(())
     }
@@ -263,6 +300,7 @@ impl Write for File {
             data.len()
         };
         self.at += buf.len() as u64;
+        self.changed = true;
         store().tree.add_file(&self.path, length as u64);
         Ok(buf.len())
     }
@@ -310,10 +348,14 @@ pub fn remove_file(p: impl AsRef<Path>) -> io::Result<()> {
     let p = p.as_ref();
     let path = below(p)?;
     let mut s = store();
+    let there = s.tree.get(&path).map(|e| e.path.to_string());
     if !s.tree.remove(&path) {
         return Err(not_found(p));
     }
     s.held.remove(&path.to_ascii_lowercase());
+    if let Some(path) = there {
+        unsafe { forget(path.as_ptr(), path.len()) };
+    }
     Ok(())
 }
 

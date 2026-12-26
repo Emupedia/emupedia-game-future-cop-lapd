@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launch } from './cdp.mjs';
+import { begin, skipMovies, whiteInCorner } from './game.mjs';
 
 const data = process.env.FCOP_DATA;
 if (!data) {
@@ -35,23 +36,6 @@ const part = async (name, check) => {
 		await check();
 	} catch (error) {
 		failures.push(`${name}: ${error.message.split('\n').slice(0, 3).join(' ')}`);
-	}
-};
-// the page starts the game at the first click (so its movies are heard), and the game with its
-// movies
-const begin = async (p) => {
-	await p.until(`document.getElementById('status').textContent === 'Click to play'`, 90_000);
-	await p.click(320, 240);
-	await p.until('window.fcop?.video()', 90_000);
-};
-// the movies before the menu: until none has played for a while
-const skipMovies = async (p) => {
-	for (let quiet = 0, end = Date.now() + 60_000; quiet < 6; await p.sleep(500)) {
-		assert(Date.now() < end, 'the movies end');
-		const playing = await p.evaluate('fcop.video()');
-		quiet = playing ? 0 : quiet + 1;
-		// (Space ends a movie)
-		if (playing) await p.key('Space', 32, ' ');
 	}
 };
 // the Preferences button in the menu's 640x480 picture
@@ -134,17 +118,7 @@ try {
 		await page.click(160, 428); // "Ok"
 		await page.until('!fcop.dialog()', 10_000);
 		await page.sleep(1500);
-		const white = await page.evaluate(`(async () => {
-			const img = new Image();
-			img.src = 'data:image/png;base64,${await page.screenshot()}';
-			await img.decode();
-			const g = new OffscreenCanvas(img.width, img.height).getContext('2d');
-			g.drawImage(img, 0, 0);
-			const d = g.getImageData(8, 8, 240, 44).data;
-			let n = 0;
-			for (let i = 0; i < d.length; i += 4) if (d[i] > 240 && d[i + 1] > 240 && d[i + 2] > 240) n++;
-			return n;
-		})()`);
+		const white = await whiteInCorner(page);
 		assert(white > 100, `its white text is there (${white} white pixels in the corner)`);
 	});
 

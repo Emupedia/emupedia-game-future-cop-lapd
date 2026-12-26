@@ -48,6 +48,8 @@ async function play() {
 	const entries = await list.json();
 	files.configure({ memory: ex.memory, arrived: glue.file_arrived, failed: glue.file_failed, changed: new Map(entries.map(([path, , stamp]) => [path, stamp])) });
 	glue.set_manifest(JSON.stringify(entries.map(([path, size]) => [path, size])));
+	// the saves and settings of earlier visits, over what the server has
+	for (const [path, bytes] of files.kept()) glue.file_kept(path, bytes);
 	canvas.getContext('webgl2', { alpha: false, antialias: false });
 	glue.set_canvas(canvas);
 	// the browser lets sound out only after a click or a key

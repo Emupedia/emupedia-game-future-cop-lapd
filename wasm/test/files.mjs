@@ -34,7 +34,18 @@ const fetcher = async (path) => {
 	if (!server.has(path)) throw new Error(`${path}: the made-up server does not have it`);
 	return server.get(path);
 };
-files.configure({ memory: ex.memory, arrived: glue.file_arrived, failed: glue.file_failed, cache, fetcher });
+// (the browser's localStorage)
+const stored = new Map();
+const storage = {
+	get length() {
+		return stored.size;
+	},
+	key: (i) => [...stored.keys()][i] ?? null,
+	getItem: (key) => stored.get(key) ?? null,
+	setItem: (key, value) => stored.set(key, String(value)),
+	removeItem: (key) => stored.delete(key),
+};
+files.configure({ memory: ex.memory, arrived: glue.file_arrived, failed: glue.file_failed, cache, fetcher, storage });
 
 // a list without what the game needs is refused, and says what is missing
 assert.throws(() => glue.set_manifest('[["FCopLAPD/Missions/M2C",5]]'), /febmp\.bin/);
@@ -49,6 +60,29 @@ await scheduler.run('selftest_files');
 console.error = error;
 assert.equal(glue.selftest_files_result(), 'read hello; listed GONE M2C M3A; unread 1; missing no; gone no; written back yes');
 assert.deepEqual(fetched, ['FCopLAPD/Missions/M2C', 'FCopLAPD/Missions/GONE'], 'only what was read is fetched');
+
+// what the game wrote, and nothing else, is kept for the next visit
+const kept_now = () => Object.fromEntries(files.kept().map(([path, data]) => [path, [...data]]));
+assert.deepEqual(kept_now(), { 'FCopLAPD/registry.txt': [...bytes('a=1')], 'FCopLAPD/autosave.cfg': [9, 2, 3] }, 'what the game wrote is kept');
+// the next visit: put back before the game starts
+glue.set_manifest(JSON.stringify(manifest));
+for (const [path, data] of files.kept()) glue.file_kept(path, data);
+await scheduler.run('selftest_kept');
+assert.equal(glue.selftest_files_result(), 'registry a=1; autosave 9 2 3; gone no');
+// a full or refused storage loses only the keeping
+const { warn } = console;
+const warned = [];
+console.warn = (...args) => warned.push(args.join(' '));
+storage.setItem = () => {
+	throw new Error('QuotaExceededError');
+};
+glue.set_manifest(JSON.stringify(manifest));
+console.error = () => {};
+await scheduler.run('selftest_files');
+console.error = error;
+console.warn = warn;
+assert.match(glue.selftest_files_result(), /written back yes/, 'the game goes on');
+assert(warned.some((line) => line.includes('registry.txt')), 'and the page says what is not kept');
 
 // a later visit: the same size comes from what was kept, another size is fetched again
 fetched.length = 0;

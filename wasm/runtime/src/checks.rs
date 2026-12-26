@@ -88,6 +88,13 @@ pub fn selftest_files_result() -> String {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn selftest_kept() {
+    fcop::web::hook_panics();
+    let result = fcop::web::selftest::kept();
+    *FILES.lock().unwrap() = result;
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn selftest_hidden() {
     fcop::web::selftest::hidden();
 }

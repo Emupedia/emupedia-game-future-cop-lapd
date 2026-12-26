@@ -114,6 +114,8 @@
 0x512040  net                     DirectPlay object, +4 receive event, +8 our player id, +0xc nonzero on the host
 0x415f30  file_reader_thread      async file reader (one-slot mailbox with file_read_done)
 0x416bf0  file_read_done
+0x408e70  write_volumes           (sfx, music, movies) RegSetValueExA of SfxVolume, MusicVolume, MovieVolume; called by 0x40b060 as the game ends
+0x409020  write_settings          the other settings to the registry (Resolution, FullScreen, PlayerName...), called as the game ends (0x45b0f0); the browser build calls it and write_volumes as Preferences and Audio close
 0x417aa0  controls_default        copies profile [0x4a01b0] of the default key tables; hooked: the Transform binding from controls.txt's lines 29/30 (transform.rs)
 0x417bc0  controls_save           writes 0x511c20/0x511ca0 to controls.txt (Controller dialog's OK); hooked: gamepad.txt while it edits the pad's bindings
 0x417870  binding_parse           parses "Keyboard/Joystick: name" from controls.txt; hooked for right-stick names

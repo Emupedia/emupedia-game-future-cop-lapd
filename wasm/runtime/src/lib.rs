@@ -23,6 +23,12 @@ pub fn set_manifest(json: &str) -> Result<(), String> {
     fcop::host::web::fs::set_manifest(json)
 }
 
+/// A file the game wrote on an earlier visit, before it starts.
+#[wasm_bindgen]
+pub fn file_kept(path: &str, bytes: Vec<u8>) {
+    fcop::host::web::fs::restore(path, bytes);
+}
+
 #[wasm_bindgen]
 pub fn file_arrived(id: u32, bytes: Vec<u8>) {
     fcop::host::web::fs::answer(id, Some(bytes));

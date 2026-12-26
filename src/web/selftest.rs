@@ -127,6 +127,24 @@ pub fn files() -> String {
         && fs::read_to_string(root.join("REGISTRY.TXT")).is_ok_and(|t| t == "a=1")
         && fs::is_file(&root.join("registry.txt"))
         && fs::is_dir(&root.join("Missions"));
+    // what is written is kept for the next visit: a renamed file under its new name, part of one
+    // written over as a whole, a removed one not, one only opened to write not
+    let autosave = root.join("autosave.cfg");
+    let _ = fs::write(root.join("autosave.tmp"), [1, 2, 3]).and_then(|()| fs::rename(root.join("autosave.tmp"), &autosave));
+    let _ = fs::OpenOptions::new().write(true).open(&autosave).and_then(|mut f| std::io::Write::write_all(&mut f, &[9]));
+    let _ = fs::write(root.join("gone.txt"), "x").and_then(|()| fs::remove_file(root.join("gone.txt")));
+    let _ = fs::OpenOptions::new().write(true).open(root.join("missions/m3a"));
     let unread = unread.map_or_else(|e| e.to_string(), |n| n.to_string());
     format!("read {read}; listed {}; unread {unread}; missing {}; gone {}; written back {}", listed.join(" "), yes(missing), yes(gone), yes(written))
+}
+
+/// The next visit: what `files` wrote, read back (`wasm/test/files.mjs`).
+pub fn kept() -> String {
+    use crate::host::fs;
+    use std::path::Path;
+    let root = Path::new("/data/FCopLAPD");
+    let registry = fs::read_to_string(root.join("REGISTRY.txt")).unwrap_or_else(|e| e.to_string());
+    let autosave: Vec<String> = fs::read(root.join("autosave.cfg")).unwrap_or_default().iter().map(u8::to_string).collect();
+    let gone = fs::exists(&root.join("gone.txt"));
+    format!("registry {registry}; autosave {}; gone {}", autosave.join(" "), if gone { "yes" } else { "no" })
 }

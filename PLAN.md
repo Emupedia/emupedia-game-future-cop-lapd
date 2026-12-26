@@ -905,8 +905,11 @@ Open:
 - [x] Videos in the browser (`dshow`, the same decoder, drawn by `window_web::set_video`); the page starts
       the game at the first click or key, so they are heard. H.264 copies (`wasm/tools/movies.mjs`, CRF 18,
       half the size) are played by the browser's own player when the server has them.
-- [ ] Later: menu music, gamepads, keeping saves and settings, fullscreen, comparing real play, the EmuShell
-      page, publishing, effects.
+- [x] Saves and settings between visits: what the game writes (`save.cfg`, `autosave.cfg`, `registry.txt`,
+      `controls.txt`, `gamepad.txt`) goes to localStorage as the file is closed and is put back before the game
+      starts, over the server's file (`host::web::fs`, `files.js`). A page never quits, so the game's writers
+      of its settings (0x408e70, 0x409020) run as Preferences and Audio close. `wasm/test/saves.mjs`.
+- [ ] Later: menu music, gamepads, fullscreen, comparing real play, the EmuShell page, publishing, effects.
 - Known: an x87 add or multiply of two NaNs may keep the other NaN's payload than the machine code.
 - Minor: the 50,000-locals check does not count the parameter; `translate`'s refusal prints the expected
   SHA-256 as if it were the file's and a failed run leaves older output; `heap_top` sits under `alloc`'s

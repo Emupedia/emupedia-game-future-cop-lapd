@@ -963,6 +963,8 @@ fn run(c: &mut Cpu, mut d: Dialog, param: u32) -> u32 {
     let hwnd = d.hwnd;
     let first = d.controls.first().map_or(0, |c| c.hwnd);
     let proc_ = d.proc_;
+    #[cfg(target_arch = "wasm32")]
+    let template = d.template;
     d.focus = d.controls.iter().position(|c| c.interactive());
     stack().dialogs.push(d);
     if proc_ != 0 {
@@ -984,6 +986,8 @@ fn run(c: &mut Cpu, mut d: Dialog, param: u32) -> u32 {
         if let Some(r) = done {
             stack().dialogs.retain(|d| d.hwnd != hwnd);
             redraw();
+            #[cfg(target_arch = "wasm32")]
+            extend::keep_settings(c, template);
             return r;
         }
         let then = stack().dialogs.iter_mut().find(|d| d.hwnd == hwnd).and_then(|d| d.then.take());

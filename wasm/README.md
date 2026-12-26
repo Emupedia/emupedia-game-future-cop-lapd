@@ -12,9 +12,12 @@
 
 The port is being built in steps; the design and the plans are in `../docs/superpowers/`. So far the game
 runs in the browser: its movies (Space skips one), the menu with mouse and keyboard, missions, and sound,
-with the data files fetched as the game opens them. The page waits for a click or a key before it starts,
-as browsers let no sound out before one. Not yet: menu music, gamepads, fullscreen, and keeping settings and
-saves between visits.
+with the data files fetched as the game reads them. The page waits for a click or a key before it starts,
+as browsers let no sound out before one. Not yet: menu music, gamepads and fullscreen.
+
+Saved games, settings and key bindings are there on your next visit: the browser keeps what the game writes,
+for the page's address (clearing the site's data removes it). A kept file is used instead of the server's of
+the same name.
 
 The frame rate starts at your screen's (the game's own 37.5 on screens slower than 60 Hz); Preferences has
 the other choices.
@@ -66,9 +69,10 @@ The built site, with the exports the checks use:
 node wasm/build.mjs --test                            # (FCOP_EXE as above)
 node --experimental-wasm-jspi wasm/test/boot.mjs      # loads and calls the translated game
 node --experimental-wasm-jspi wasm/test/threads.mjs   # paused threads; the clock while hidden
-node --experimental-wasm-jspi wasm/test/files.mjs     # fetching and writing files (made-up data)
+node --experimental-wasm-jspi wasm/test/files.mjs     # fetching, writing and keeping files (made-up data)
 node wasm/test/movies.mjs                             # the movies' copies and serving them (made-up movie, ffmpeg)
 FCOP_DATA=<game folder> node wasm/test/menu.mjs       # the menu, in a hidden, muted Chrome (CHROME names it; ffmpeg)
+FCOP_DATA=<game folder> node wasm/test/saves.mjs      # a saved game and the settings are there on the next visit
 ```
 
 `FCOP_MEASURE=1` makes the native game print, when it quits, how deep its calls nested and how far its heap grew.

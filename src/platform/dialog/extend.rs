@@ -12,6 +12,8 @@ use crate::ver::Us;
 use super::template::{Class, Item, Template};
 use super::{Dialog, FIRST_OURS, Kind};
 use crate::platform::{advapi32, mem};
+#[cfg(target_arch = "wasm32")]
+use crate::{platform::guest_call, rt::Cpu};
 
 /// The Preferences dialog and the game's procedure for it.
 const PREFERENCES: u32 = 101;
@@ -69,6 +71,28 @@ pub fn restore() {
     }
     if let Some(pos) = dword("Gamma") {
         mem().wr32(GAMMA_POS.at(), pos);
+    }
+}
+
+/// The game's writers of its settings to the registry, which it calls as it ends (0x45b0f0):
+/// the effects', music and movie volume (bytes at [VOLUMES]), and the rest.
+#[cfg(target_arch = "wasm32")]
+const WRITE_VOLUMES: Us = Us(0x408e70);
+#[cfg(target_arch = "wasm32")]
+const VOLUMES: Us = Us(0x511e25);
+#[cfg(target_arch = "wasm32")]
+const WRITE_SETTINGS: Us = Us(0x409020);
+
+/// A dialog closed. A page never quits, which is when the game writes its settings: the same
+/// writers run after the dialogs that set them, and the registry goes to its file (which the
+/// page keeps).
+#[cfg(target_arch = "wasm32")]
+pub fn keep_settings(c: &mut Cpu, template: u32) {
+    if matches!(template, PREFERENCES | AUDIO) {
+        let volumes = [0, 1, 2].map(|k| mem().rd8(VOLUMES.at() + k) as u32);
+        guest_call(c, WRITE_VOLUMES.at(), &volumes);
+        guest_call(c, WRITE_SETTINGS.at(), &[]);
+        advapi32::save();
     }
 }
 
