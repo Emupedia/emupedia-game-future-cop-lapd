@@ -249,8 +249,12 @@ struct Glide {
 /// MSAA every attachment there of more than 4 bytes a sample (RG32F, RGBA16F, RGBA32F) broke
 /// the depth buffer (the 3D picture black or without models, with AO a GPU fault); R32F and
 /// RG16F did not, but 16-bit floats are too coarse for z.
-const GDEPTH_PACKED: bool = cfg!(target_os = "android");
+const GDEPTH_PACKED: bool = cfg!(any(target_os = "android", target_arch = "wasm32"));
 const GDEPTH_FORMAT: u32 = if GDEPTH_PACKED { glow::RGBA8 } else { glow::RG32F };
+/// WebGL2 has no multisampled textures, and (through glow) no blending or masking of one colour
+/// buffer alone: in the browser the depth attachment is a framebuffer of its own without MSAA,
+/// filled by drawing each batch a second time (`Gdepth::own`), and the picture keeps its MSAA.
+pub(super) const MS_TEXTURES: bool = !cfg!(target_arch = "wasm32");
 
 /// The depth attachment, and a framebuffer with only the colour of the one drawn into (the
 /// AO is applied through it: the depth is read meanwhile).
@@ -260,6 +264,9 @@ struct Gdepth {
     colour: glow::Framebuffer,
     /// the depth buffer (`zbuffer.rs`), as many samples as the picture
     zrb: glow::Renderbuffer,
+    /// the framebuffer of its own it is written into, with `zrb` (the browser, `MS_TEXTURES`);
+    /// None: a second colour buffer of the framebuffer drawn into
+    own: Option<glow::Framebuffer>,
 }
 
 thread_local! {
@@ -1081,16 +1088,18 @@ impl Glide {
         }
     }
 
-    /// The depth attachment when the AO is on (made anew after the target or the samples
-    /// changed: `drop_gbuffer`), none when it is off.
+    /// The depth attachment while something wants the depth (in the browser: while a pass reads
+    /// it), made anew after the target or the samples changed (`drop_gbuffer`).
     fn gbuffer(&mut self, gl: &glow::Context) {
-        // WebGL2 has no multisampled textures, and glow cannot mask colour buffers one by one
-        // there: the browser gets the depth buffer alone, no depth attachment (no effects yet)
         if cfg!(target_arch = "wasm32") {
+            // the picture's own depth buffer; the attachment (a second draw of everything) only
+            // while a pass reads it
             self.depth_without_attachment(gl);
-            return;
-        }
-        if !super::ao::depth_wanted() {
+            if !super::ao::passes_wanted() {
+                self.drop_attachment(gl);
+                return;
+            }
+        } else if !super::ao::depth_wanted() {
             self.drop_gbuffer(gl);
             return;
         }
@@ -1100,7 +1109,7 @@ impl Glide {
         let (w, h) = (self.target.0 as i32, self.target.1 as i32);
         unsafe {
             let tex = gl.create_texture().expect("GL texture");
-            let ms = self.ms.map(|m| m.2);
+            let ms = self.ms.map(|m| m.2).filter(|_| MS_TEXTURES);
             let kind = if let Some(n) = ms {
                 gl.bind_texture(glow::TEXTURE_2D_MULTISAMPLE, Some(tex));
                 // (OpenGL ES has only the immutable form; a new texture each time, so it fits)
@@ -1118,14 +1127,20 @@ impl Glide {
                 gl.tex_image_2d(glow::TEXTURE_2D, 0, GDEPTH_FORMAT as i32, w, h, 0, layout, kind, glow::PixelUnpackData::Slice(None));
                 glow::TEXTURE_2D
             };
-            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.draw_fbo()));
+            let own = (!MS_TEXTURES).then(|| gl.create_framebuffer().expect("GL framebuffer"));
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(own.unwrap_or(self.draw_fbo())));
             gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT1, kind, Some(tex), 0);
-            gl.draw_buffers(&[glow::COLOR_ATTACHMENT0, glow::COLOR_ATTACHMENT1]);
+            gl.draw_buffers(&[if own.is_some() { glow::NONE } else { glow::COLOR_ATTACHMENT0 }, glow::COLOR_ATTACHMENT1]);
             if gl.check_framebuffer_status(glow::FRAMEBUFFER) != glow::FRAMEBUFFER_COMPLETE {
                 log!("warn: no depth effects (the driver does not take the depth attachment)");
                 self.refused |= REFUSED_GDEPTH;
-                gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT1, kind, None, 0);
-                gl.draw_buffers(&[glow::COLOR_ATTACHMENT0]);
+                match own {
+                    Some(own) => gl.delete_framebuffer(own),
+                    None => {
+                        gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT1, kind, None, 0);
+                        gl.draw_buffers(&[glow::COLOR_ATTACHMENT0]);
+                    }
+                }
                 gl.delete_texture(tex);
                 gl.bind_framebuffer(glow::FRAMEBUFFER, None);
                 return;
@@ -1139,7 +1154,9 @@ impl Glide {
                 gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, glow::DEPTH_ATTACHMENT, glow::RENDERBUFFER, None);
             }
             gl.disable(glow::SCISSOR_TEST);
-            gl.color_mask_draw_buffer(1, true, true, true, true);
+            if own.is_none() {
+                gl.color_mask_draw_buffer(1, true, true, true, true);
+            }
             gl.clear_buffer_f32_slice(glow::COLOR, 1, &[0.0; 4]);
             gl.depth_mask(true);
             gl.clear_buffer_f32_slice(glow::DEPTH, 0, &[1.0]);
@@ -1150,7 +1167,7 @@ impl Glide {
                 None => gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(self.color), 0),
             }
             gl.bind_framebuffer(glow::FRAMEBUFFER, None);
-            self.gdepth = Some(Gdepth { tex, ms: ms.is_some(), colour, zrb });
+            self.gdepth = Some(Gdepth { tex, ms: ms.is_some(), colour, zrb, own });
         }
     }
 
@@ -1163,7 +1180,7 @@ impl Glide {
     /// or the samples changed (`drop_gbuffer`); none when the setting is off.
     fn depth_without_attachment(&mut self, gl: &glow::Context) {
         if !super::zbuffer::enabled() {
-            self.drop_gbuffer(gl);
+            self.drop_depth_alone(gl);
             return;
         }
         if self.depth_alone.is_some() || self.refused & REFUSED_GDEPTH != 0 {
@@ -1192,6 +1209,11 @@ impl Glide {
     }
 
     fn drop_gbuffer(&mut self, gl: &glow::Context) {
+        self.drop_depth_alone(gl);
+        self.drop_attachment(gl);
+    }
+
+    fn drop_depth_alone(&mut self, gl: &glow::Context) {
         if let Some(zrb) = self.depth_alone.take() {
             unsafe {
                 gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.draw_fbo()));
@@ -1200,14 +1222,22 @@ impl Glide {
                 gl.delete_renderbuffer(zrb);
             }
         }
+    }
+
+    fn drop_attachment(&mut self, gl: &glow::Context) {
         let Some(d) = self.gdepth.take() else { return };
         unsafe {
-            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.draw_fbo()));
-            let kind = if d.ms { glow::TEXTURE_2D_MULTISAMPLE } else { glow::TEXTURE_2D };
-            gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT1, kind, None, 0);
-            gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, glow::DEPTH_ATTACHMENT, glow::RENDERBUFFER, None);
-            gl.draw_buffers(&[glow::COLOR_ATTACHMENT0]);
-            gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+            match d.own {
+                Some(own) => gl.delete_framebuffer(own),
+                None => {
+                    gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.draw_fbo()));
+                    let kind = if d.ms { glow::TEXTURE_2D_MULTISAMPLE } else { glow::TEXTURE_2D };
+                    gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT1, kind, None, 0);
+                    gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, glow::DEPTH_ATTACHMENT, glow::RENDERBUFFER, None);
+                    gl.draw_buffers(&[glow::COLOR_ATTACHMENT0]);
+                    gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+                }
+            }
             gl.delete_framebuffer(d.colour);
             gl.delete_texture(d.tex);
             gl.delete_renderbuffer(d.zrb);
@@ -1222,12 +1252,30 @@ impl Glide {
         unsafe {
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.draw_fbo()));
             gl.disable(glow::SCISSOR_TEST);
-            if self.gdepth.is_some() {
-                gl.color_mask_draw_buffer(1, true, true, true, true);
-                gl.clear_buffer_f32_slice(glow::COLOR, 1, &[0.0; 4]);
-            }
+            self.clear_attachment(gl);
             gl.depth_mask(true);
             gl.clear_buffer_f32_slice(glow::DEPTH, 0, &[1.0]);
+        }
+    }
+
+    /// Empty the depth attachment, `draw_fbo` bound before and after (the scissor as it is).
+    fn clear_attachment(&self, gl: &glow::Context) {
+        let Some(d) = &self.gdepth else { return };
+        unsafe {
+            match d.own {
+                // (the browser's: a framebuffer of its own, with its own depth buffer)
+                Some(own) => {
+                    gl.bind_framebuffer(glow::FRAMEBUFFER, Some(own));
+                    gl.clear_buffer_f32_slice(glow::COLOR, 1, &[0.0; 4]);
+                    gl.depth_mask(true);
+                    gl.clear_buffer_f32_slice(glow::DEPTH, 0, &[1.0]);
+                    gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.draw_fbo()));
+                }
+                None => {
+                    gl.color_mask_draw_buffer(1, true, true, true, true);
+                    gl.clear_buffer_f32_slice(glow::COLOR, 1, &[0.0; 4]);
+                }
+            }
         }
     }
 
@@ -1369,7 +1417,8 @@ impl Glide {
             gl.uniform_1_i32(u.gblend.as_ref(), blended as i32);
             // the sun's shadow casters: triangles with depth at every corner, the chroma key in
             // the constant colour's place (`shadows.rs`)
-            if gmode == 1 && self.batch_mode == glow::TRIANGLES && super::shadows::map() {
+            // (only with an attachment: `post_3d` empties the list when it draws from it)
+            if gmode == 1 && self.batch_mode == glow::TRIANGLES && self.gdepth.is_some() && super::shadows::map() {
                 let kc = [(key >> 16 & 0xff) as f32 / 255.0, (key >> 8 & 0xff) as f32 / 255.0, (key & 0xff) as f32 / 255.0, s.chroma as u32 as f32].map(f32::to_bits);
                 for t in self.batch.chunks_exact(3 * VERTEX) {
                     if t.chunks_exact(VERTEX).all(|v| f32::from_bits(v[20]) > 0.0) {
@@ -1390,6 +1439,7 @@ impl Glide {
                 }
                 _ => None,
             };
+            ran(if lit.is_some() { PASS_LIT_SMOKE } else { 0 });
             gl.uniform_1_i32(u.smoke_count.as_ref(), lit.map_or(0, |l| (l.1.len() / 4) as i32));
             if let Some((_, pos, col)) = lit {
                 let (tw, th) = (self.target.0 as f32, self.target.1 as f32);
@@ -1399,7 +1449,9 @@ impl Glide {
                 gl.uniform_1_f32(u.smoke_focal.as_ref(), 4096.0 * th / 1920.0);
                 gl.uniform_1_f32(u.smoke_k.as_ref(), super::lights::SMOKE_STRENGTH);
             }
-            let has_gdepth = self.gdepth.is_some();
+            // the browser's attachment is written by a draw of its own, after the picture's
+            let own = self.gdepth.as_ref().and_then(|d| d.own);
+            let has_gdepth = self.gdepth.is_some() && own.is_none();
             let masks = || {
                 if has_gdepth {
                     match gmode {
@@ -1419,7 +1471,6 @@ impl Glide {
                     }
                 }
             };
-            masks();
             // the depth buffer (`zbuffer.rs`): solid primitives with their own depth at every
             // corner write it, the others with depth only test
             let zk = self.batch_z;
@@ -1449,21 +1500,41 @@ impl Glide {
                 gl.buffer_sub_data_u8_slice(glow::ARRAY_BUFFER, self.vbo_at as i32, bytes);
             }
             let (first, count) = ((self.vbo_at / (4 * VERTEX)) as i32, (self.batch.len() / VERTEX) as i32);
-            if zwrite {
-                // first the depth alone, where the alpha is at least 0.75 when it counts
-                // (keyed holes and soft edges leave what is behind visible)
-                gl.color_mask(false, false, false, false);
-                gl.depth_mask(true);
-                gl.uniform_1_i32(zonly.as_ref(), if opaque && edge != 1 { 1 } else { 2 });
-                gl.uniform_1_f32(zbias_u.as_ref(), -super::zbuffer::slack());
-                gl.draw_arrays(self.batch_mode, first, count);
-                gl.uniform_1_f32(zbias_u.as_ref(), 0.0);
-                gl.uniform_1_i32(zonly.as_ref(), 0);
-                gl.depth_mask(false);
-                gl.color_mask(true, true, true, true);
+            let draw = |masks: &dyn Fn()| {
+                if zwrite {
+                    // first the depth alone, where the alpha is at least 0.75 when it counts
+                    // (keyed holes and soft edges leave what is behind visible)
+                    gl.color_mask(false, false, false, false);
+                    gl.depth_mask(true);
+                    gl.uniform_1_i32(zonly.as_ref(), if opaque && edge != 1 { 1 } else { 2 });
+                    gl.uniform_1_f32(zbias_u.as_ref(), -super::zbuffer::slack());
+                    gl.draw_arrays(self.batch_mode, first, count);
+                    gl.uniform_1_f32(zbias_u.as_ref(), 0.0);
+                    gl.uniform_1_i32(zonly.as_ref(), 0);
+                    gl.depth_mask(false);
+                    gl.color_mask(true, true, true, true);
+                }
                 masks();
+                gl.draw_arrays(self.batch_mode, first, count);
+            };
+            draw(&masks);
+            if let Some(own) = own
+                && gmode != 0
+            {
+                // blended and masked as `masks` does the second buffer elsewhere
+                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(own));
+                draw(&|| {
+                    if gmode == 1 {
+                        gl.enable(glow::BLEND);
+                        gl.blend_func_separate(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA, glow::ZERO, glow::ONE_MINUS_SRC_ALPHA);
+                    } else {
+                        gl.disable(glow::BLEND);
+                        gl.color_mask(false, false, false, true);
+                    }
+                });
+                gl.color_mask(true, true, true, true);
+                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.draw_fbo()));
             }
-            gl.draw_arrays(self.batch_mode, first, count);
             self.vbo_at += bytes.len();
             if zk != 0 {
                 gl.disable(glow::DEPTH_TEST);
@@ -1491,7 +1562,7 @@ impl Glide {
         let _t = super::fps::timer(super::fps::Phase::Add);
         // the game's round shadows under objects (blend ZERO, 1 - SRC_ALPHA: they darken) are
         // left out of the 3D picture when ours are drawn (`shadows.rs`)
-        if self.state.blend == (0, 5) && self.gbuf.is_some() && super::shadows::enabled() {
+        if self.state.blend == (0, 5) && self.gbuf.is_some() && self.gdepth.is_some() && super::shadows::enabled() {
             return;
         }
         if mode != self.batch_mode {
@@ -1682,7 +1753,7 @@ impl Glide {
         let s = self.state;
         let solid = s.blend == (4, 0) || s.blend == (1, 5);
         let tri = self.batch_mode == glow::TRIANGLES && self.batch.len() - start == 3 * VERTEX;
-        if solid && tri && self.gbuf.is_some() && super::shadows::map() {
+        if solid && tri && self.gbuf.is_some() && self.gdepth.is_some() && super::shadows::map() {
             let key = s.key;
             let kc = [(key >> 16 & 0xff) as f32 / 255.0, (key >> 8 & 0xff) as f32 / 255.0, (key & 0xff) as f32 / 255.0, s.chroma as u32 as f32].map(f32::to_bits);
             let t = &self.batch[start..];
@@ -2009,10 +2080,7 @@ fn buffer_clear(c: &mut Cpu) -> u32 {
             g.scissor(gl, g.state.clip);
             let ch = |sh: u32| (color >> sh & 0xff) as f32 / 255.0;
             gl.clear_buffer_f32_slice(glow::COLOR, 0, &[ch(16), ch(8), ch(0), 1.0]);
-            if g.gdepth.is_some() {
-                gl.color_mask_draw_buffer(1, true, true, true, true);
-                gl.clear_buffer_f32_slice(glow::COLOR, 1, &[0.0; 4]);
-            }
+            g.clear_attachment(gl);
             if g.has_depth() {
                 gl.depth_mask(true);
                 gl.clear_buffer_f32_slice(glow::DEPTH, 0, &[1.0]);
@@ -2072,6 +2140,30 @@ pub fn set_gbuffer(on: Option<f32>) {
     });
 }
 
+/// The passes over the finished picture, as `ran` notes them for the browser's checks.
+const PASS_AO: u32 = 1;
+const PASS_SUN_RAY: u32 = 2;
+const PASS_SHADOW_MAP: u32 = 4;
+const PASS_LIGHTS: u32 = 8;
+const PASS_LIT_SMOKE: u32 = 16;
+const PASS_HEAT: u32 = 32;
+const PASS_BLOOM: u32 = 64;
+
+#[cfg(all(target_arch = "wasm32", feature = "web-test"))]
+static PASSES: AtomicU32 = AtomicU32::new(0);
+
+/// Note that a pass had something to do (test builds of the browser only).
+fn ran(_pass: u32) {
+    #[cfg(all(target_arch = "wasm32", feature = "web-test"))]
+    PASSES.fetch_or(_pass, Ordering::Relaxed);
+}
+
+/// For `wasm/test/effects.mjs`: the passes that did something since the last look, as bits.
+#[cfg(all(target_arch = "wasm32", feature = "web-test"))]
+pub fn take_passes() -> u32 {
+    PASSES.swap(0, Ordering::Relaxed)
+}
+
 /// The 3D picture of a view is drawn (the HUD comes next): the ambient occlusion and the
 /// dynamic lights over it, inside the clip window.
 pub fn post_3d() {
@@ -2116,6 +2208,12 @@ pub fn post_3d() {
         let ao = super::ao::enabled() && super::ao::debug_view() != 4;
         if ao || !matches!(sun, super::ao::Sun::None) {
             if let Some(p) = effect(&mut g.ssao, &mut g.refused, REFUSED_AO, "ambient occlusion and shadows", || super::ao::Ssao::new(gl)) {
+                ran(if ao { PASS_AO } else { 0 });
+                ran(match sun {
+                    super::ao::Sun::Ray(_) => PASS_SUN_RAY,
+                    super::ao::Sun::Map(_) => PASS_SHADOW_MAP,
+                    super::ao::Sun::None => 0,
+                });
                 p.run(gl, tex, ms, target, colour, clip, ao, sun);
             }
         }
@@ -2124,6 +2222,7 @@ pub fn post_3d() {
             false => None,
         };
         if let Some(l) = lighting {
+            ran(if lights.is_empty() { 0 } else { PASS_LIGHTS });
             let (pos, col) = l.run(gl, tex, ms, target, colour, clip, &lights);
             g.smoke_lights.retain(|l| l.0 != clip);
             // a view's box changes with the window: the oldest go
@@ -2134,11 +2233,13 @@ pub fn post_3d() {
         }
         if super::heat::enabled() {
             if let Some(p) = effect(&mut g.heat, &mut g.refused, REFUSED_HEAT, "heat shimmer", || super::heat::Heat::new(gl)) {
+                ran(if heat.is_empty() { 0 } else { PASS_HEAT });
                 p.run(gl, tex, ms, target, colour, clip, &heat);
             }
         }
         if super::bloom::enabled() {
             if let Some(p) = effect(&mut g.bloom, &mut g.refused, REFUSED_BLOOM, "bloom", || super::bloom::Bloom::new(gl)) {
+                ran(PASS_BLOOM);
                 p.run(gl, tex, ms, target, colour, clip);
             }
         }

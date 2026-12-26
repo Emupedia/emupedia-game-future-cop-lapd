@@ -80,6 +80,7 @@ export async function launch({ args: more = [], log: onLog } = {}) {
 		const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
 		const to = (method, params) => send(method, params, sessionId);
 		const errors = [];
+		const logged = []; // what the console was told, and the browser's own warnings
 		const asked = []; // the dialogs the page opened, by type
 		listeners.set(sessionId, (method, params) => {
 			if (method === 'Page.javascriptDialogOpening') {
@@ -91,6 +92,8 @@ export async function launch({ args: more = [], log: onLog } = {}) {
 			}
 			if (method === 'Runtime.exceptionThrown') errors.push(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text);
 			if (method === 'Runtime.consoleAPICalled' && params.type === 'error') errors.push(params.args.map((a) => a.value ?? a.description).join(' '));
+			if (method === 'Runtime.consoleAPICalled') logged.push(params.args.map((a) => a.value ?? a.description).join(' '));
+			if (method === 'Log.entryAdded') logged.push(params.entry.text);
 			if (method === 'Log.entryAdded' && params.entry.level === 'error') errors.push(`${params.entry.text} ${params.entry.url ?? ''}`);
 			if (method === 'Inspector.targetCrashed') errors.push('the page crashed');
 		});
@@ -123,6 +126,7 @@ export async function launch({ args: more = [], log: onLog } = {}) {
 		const mouse = async (type, x, y, button = 'none') => to('Input.dispatchMouseEvent', { type, ...(await onPage(x, y)), button, clickCount: button === 'none' ? 0 : 1 });
 		return {
 			errors,
+			logged,
 			asked,
 			evaluate,
 			until,
@@ -137,10 +141,10 @@ export async function launch({ args: more = [], log: onLog } = {}) {
 				await sleep(100);
 				await mouse('mouseReleased', x, y, 'left');
 			},
-			/** Press and let go of a key: `code` as KeyboardEvent.code, with its Windows key code. */
-			async key(code, windowsVirtualKeyCode, key = code) {
+			/** Press and let go of a key, held `ms`: `code` as KeyboardEvent.code, with its Windows key code. */
+			async key(code, windowsVirtualKeyCode, key = code, ms = 100) {
 				await to('Input.dispatchKeyEvent', { type: 'keyDown', code, key, windowsVirtualKeyCode });
-				await sleep(100);
+				await sleep(ms);
 				await to('Input.dispatchKeyEvent', { type: 'keyUp', code, key, windowsVirtualKeyCode });
 			},
 			screenshot: async () => (await to('Page.captureScreenshot', { format: 'png' })).data,

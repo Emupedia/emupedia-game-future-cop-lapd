@@ -232,7 +232,7 @@ pub struct Lighting {
 
 impl Lighting {
     pub fn new(gl: &glow::Context) -> Lighting {
-        let prog = |ms: bool| compile(gl, ao::VS, &format!("{}{}{}{LIGHT_FS}", if ms { "#define MS\n" } else { "" }, ao::COMMON, super::shadows::GLSL));
+        let prog = |ms: bool| compile(gl, ao::VS, &format!("{}{}{}{LIGHT_FS}", ao::ms_define(ms), ao::COMMON, super::shadows::GLSL));
         let vao = unsafe { gl.create_vertex_array().expect("GL vertex array") };
         Lighting { progs: [prog(false), prog(true)], vao }
     }

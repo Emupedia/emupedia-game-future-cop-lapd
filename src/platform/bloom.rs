@@ -137,7 +137,7 @@ pub struct Bloom {
 
 impl Bloom {
     pub fn new(gl: &glow::Context) -> Bloom {
-        let pre = |ms: bool| compile(gl, ao::VS, &format!("{}{}{PRE_FS}", if ms { "#define MS\n" } else { "" }, ao::COMMON));
+        let pre = |ms: bool| compile(gl, ao::VS, &format!("{}{}{PRE_FS}", ao::ms_define(ms), ao::COMMON));
         let vao = unsafe { gl.create_vertex_array().expect("GL vertex array") };
         Bloom { pre: [pre(false), pre(true)], down: compile(gl, ao::VS, DOWN_FS), up: compile(gl, ao::VS, UP_FS), vao, copy: None }
     }

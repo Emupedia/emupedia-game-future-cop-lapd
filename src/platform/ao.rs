@@ -39,9 +39,21 @@ pub fn enabled() -> bool {
     SETTING.get()
 }
 
-/// Something needs the depth (AO, dynamic lights, shadows, the heat shimmer, the depth buffer).
+/// A pass over the finished picture reads the depth attachment (AO, dynamic lights, shadows,
+/// the heat shimmer, the bloom).
+pub fn passes_wanted() -> bool {
+    enabled() || super::lights::enabled() || super::shadows::enabled() || super::heat::enabled() || super::bloom::enabled()
+}
+
+/// Something needs the depth: those passes, the depth buffer, the perspective-correct textures.
 pub fn depth_wanted() -> bool {
-    enabled() || super::zbuffer::enabled() || super::lights::enabled() || super::shadows::enabled() || super::heat::enabled() || super::bloom::enabled() || super::glide::perspective()
+    passes_wanted() || super::zbuffer::enabled() || super::glide::perspective()
+}
+
+/// The first line of a pass's shader reading a multisampled depth attachment; none where there
+/// is no such thing (`glide::MS_TEXTURES`: that variant is then never used, and must compile).
+pub(super) fn ms_define(ms: bool) -> &'static str {
+    if ms && super::glide::MS_TEXTURES { "#define MS\n" } else { "" }
 }
 
 /// The Advanced Graphics dialog's OK: saved, and used from the next frame on.
@@ -493,7 +505,7 @@ pub struct Ssao {
 
 impl Ssao {
     pub fn new(gl: &glow::Context) -> Ssao {
-        let prog = |fs: &str, ms: bool| compile(gl, VS, &format!("{}{COMMON}{}{}{fs}", if ms { "#define MS\n" } else { "" }, super::shadows::GLSL, super::shadows::SUN_GLSL));
+        let prog = |fs: &str, ms: bool| compile(gl, VS, &format!("{}{COMMON}{}{}{fs}", ms_define(ms), super::shadows::GLSL, super::shadows::SUN_GLSL));
         let progs = [AO_FS, BLUR_FS, APPLY_FS, NEAR_FS].map(|fs| [prog(fs, false), prog(fs, true)]);
         let vao = unsafe { gl.create_vertex_array().expect("GL vertex array") };
         Ssao { progs, vao, half: None, near: None }

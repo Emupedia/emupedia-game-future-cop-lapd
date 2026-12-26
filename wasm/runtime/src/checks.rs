@@ -17,6 +17,32 @@ pub fn smoke() -> u32 {
     platform::guest_call(&mut c, Us(0x4780d0).at(), &[text, 'l' as u32]) - text
 }
 
+/// The passes over the finished picture that did something since the last call
+/// (`platform::glide::take_passes`).
+#[wasm_bindgen]
+pub fn passes() -> u32 {
+    platform::glide::take_passes()
+}
+
+/// Switch an effect while the game runs: 0 ambient occlusion, 1 dynamic lights, 2 heat shimmer,
+/// 3 bloom, 4 shadows (0 off, 1 screen-space, 2 shadow map), 5 lit smoke.
+#[wasm_bindgen]
+pub fn set_effect(which: u32, value: u32) {
+    use platform::shadows::Mode;
+    match which {
+        0 => platform::ao::set_enabled(value != 0),
+        1 => platform::lights::set_enabled(value != 0),
+        2 => platform::heat::set_enabled(value != 0),
+        3 => platform::bloom::set_enabled(value != 0),
+        4 => platform::shadows::set_mode(match value {
+            1 => Mode::ScreenSpace,
+            2 => Mode::Map,
+            _ => Mode::Off,
+        }),
+        _ => platform::lights::set_smoke(value != 0),
+    }
+}
+
 #[wasm_bindgen]
 pub fn depth_buffer() -> bool {
     platform::glide::has_depth_buffer()

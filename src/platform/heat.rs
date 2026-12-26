@@ -138,7 +138,7 @@ pub struct Heat {
 
 impl Heat {
     pub fn new(gl: &glow::Context) -> Heat {
-        let prog = |ms: bool| compile(gl, ao::VS, &format!("{}{}{HEAT_FS}", if ms { "#define MS\n" } else { "" }, ao::COMMON));
+        let prog = |ms: bool| compile(gl, ao::VS, &format!("{}{}{HEAT_FS}", ao::ms_define(ms), ao::COMMON));
         let vao = unsafe { gl.create_vertex_array().expect("GL vertex array") };
         Heat { progs: [prog(false), prog(true)], vao, copy: None, start: crate::host::time::Instant::now() }
     }
