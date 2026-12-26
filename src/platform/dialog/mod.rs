@@ -990,6 +990,8 @@ fn run(c: &mut Cpu, mut d: Dialog, param: u32) -> u32 {
             extend::keep_settings(c, template);
             return r;
         }
+        #[cfg(target_arch = "wasm32")]
+        super::shell::apply(c);
         let then = stack().dialogs.iter_mut().find(|d| d.hwnd == hwnd).and_then(|d| d.then.take());
         match then {
             Some(extend::After::Open(template, p)) => {

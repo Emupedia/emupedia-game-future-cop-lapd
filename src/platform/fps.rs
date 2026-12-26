@@ -178,6 +178,13 @@ fn rate() -> u32 {
     }
 }
 
+/// Back to no saved rate: the screen's in the browser.
+#[cfg(any(target_arch = "wasm32", test))]
+pub fn unset() {
+    advapi32::remove_value("", "FrameRate");
+    RATE.store(DISPLAY, Ordering::Relaxed);
+}
+
 /// Preferences' OK: saved, and used from the next frame on.
 pub fn set_chosen(fps: u32) {
     advapi32::set_value("", "FrameRate", 4, &fps.to_le_bytes());

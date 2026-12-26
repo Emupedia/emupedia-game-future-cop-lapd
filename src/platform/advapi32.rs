@@ -167,6 +167,15 @@ pub fn set_value(sub: &str, name: &str, t: u32, data: &[u8]) {
     r.save();
 }
 
+/// Remove a value of the game's key or one below it, and save the registry file.
+#[cfg(any(target_arch = "wasm32", test))]
+pub fn remove_value(sub: &str, name: &str) {
+    let mut r = reg();
+    let path = if sub.is_empty() { FCOP_KEY.to_string() } else { format!("{FCOP_KEY}\\{sub}") };
+    r.key_mut(&path).retain(|n, _| !n.eq_ignore_ascii_case(name));
+    r.save();
+}
+
 fn trace() -> bool {
     static T: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *T.get_or_init(|| std::env::var_os("FCOP_TRACE_REG").is_some())

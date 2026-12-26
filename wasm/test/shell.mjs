@@ -152,6 +152,18 @@ try {
 	await s.until('fcop.depth()', 60_000); // the 3D renderer
 	assert.deepEqual(await s.evaluate('Array.from(fcop.render())'), await s.evaluate(`[document.getElementById('game').width, document.getElementById('game').height]`), 'drawn at the window size');
 
+	// the running game's settings, as the page reads and changes them
+	const u = await visit();
+	const keptHas = (name, text) => `atob(localStorage.getItem('fcop-file:FCopLAPD/${name}') ?? '').includes(${JSON.stringify(text)})`;
+	await u.until('fcop.settings.state()', 10_000);
+	await u.evaluate('fcop.settings.volume(1, 127)');
+	await u.until(keptHas('registry.txt', 'MusicVolume = dword:0000007f'), 5_000);
+	await u.evaluate(`fcop.settings.bind(0, 0, fcop.settings.vk('KeyI'))`);
+	await u.until(`JSON.parse(fcop.settings.state()).keys[0][0] === 73`, 5_000);
+	await u.until(`/\\bI\\s*$/.test(atob(localStorage.getItem('fcop-file:FCopLAPD/controls.txt') ?? '').split('\\n')[0])`, 5_000);
+	await u.evaluate('fcop.settings.reset()');
+	await u.until(`JSON.parse(fcop.settings.state()).keys[0][0] === 38`, 5_000);
+
 	// leaving a running game is asked about first
 	await p.open('about:blank');
 	assert.deepEqual(p.asked, ['beforeunload'], 'the shell asks before the page is left');

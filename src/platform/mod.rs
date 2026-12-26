@@ -47,6 +47,9 @@ pub mod record;
 pub mod rumble;
 pub mod sample;
 pub mod savestate;
+/// The running game's settings for the browser's bar.
+#[cfg(any(target_arch = "wasm32", test))]
+pub mod shell;
 pub mod shadows;
 pub mod stats;
 pub mod touchpad;

@@ -339,6 +339,11 @@ pub fn input_focus(on: bool) {
     push(Input::Focus(on));
 }
 
+/// The virtual key of a `KeyboardEvent.code`, 0 when the game has none.
+pub fn vk(code: &str) -> u8 {
+    key_code(code).and_then(vk_of).map_or(0, |(vk, _)| vk)
+}
+
 /// A DOM `KeyboardEvent.code` as winit's `KeyCode`: their names are the same.
 fn key_code(code: &str) -> Option<KeyCode> {
     macro_rules! codes {

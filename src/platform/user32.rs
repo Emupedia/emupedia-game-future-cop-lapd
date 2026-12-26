@@ -374,6 +374,13 @@ const MENU_LOOP: Us = Us(0x40be35);
 pub fn pump_messages(c: &mut Cpu) {
     let from = mem().rd32(c.r[crate::rt::ESP]);
     crate::rt::call_original(c, PUMP_MESSAGES.at());
+    // the browser's bar changes settings here, on the game's thread (its calls clobber eax)
+    #[cfg(target_arch = "wasm32")]
+    {
+        let quit = c.r[crate::rt::EAX];
+        super::shell::apply(c);
+        c.r[crate::rt::EAX] = quit;
+    }
     if from == MENU_LOOP.at() && c.r[crate::rt::EAX] & 0xff == 0 {
         super::turn_give();
         crate::host::thread::sleep(Duration::from_millis(1));

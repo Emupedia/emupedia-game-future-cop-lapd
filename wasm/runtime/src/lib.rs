@@ -4,6 +4,7 @@
 #[cfg(feature = "web-test")]
 mod checks;
 
+use fcop::platform::shell::{self, Change};
 use fcop::platform::window;
 use wasm_bindgen::prelude::*;
 
@@ -43,6 +44,43 @@ pub fn file_failed(id: u32) {
 #[wasm_bindgen]
 pub fn frames() -> u32 {
     window::frames()
+}
+
+/// The running game's volumes, frame rate and keys as JSON (`platform::shell`); None before
+/// the game has started.
+#[wasm_bindgen]
+pub fn shell_state() -> Option<String> {
+    shell::state()
+}
+
+/// Effects (0), music (1) or movie (2) volume, 0...127.
+#[wasm_bindgen]
+pub fn shell_volume(which: u8, value: u8) {
+    shell::push(Change::Volume { which, value });
+}
+
+/// The frame rate, None for the screen's.
+#[wasm_bindgen]
+pub fn shell_frame_rate(rate: Option<u32>) {
+    shell::push(Change::FrameRate(rate));
+}
+
+/// The keyboard key of player 1 (0) or 2's action, 0 for none.
+#[wasm_bindgen]
+pub fn shell_bind(player: u8, action: u8, key: u8) {
+    shell::push(Change::Bind { player, action, key });
+}
+
+/// The game's default keys.
+#[wasm_bindgen]
+pub fn shell_reset_keys() {
+    shell::push(Change::ResetKeys);
+}
+
+/// The virtual key of a `KeyboardEvent.code`, 0 when the game has none.
+#[wasm_bindgen]
+pub fn shell_vk(code: &str) -> u8 {
+    window::vk(code)
 }
 
 #[wasm_bindgen]
