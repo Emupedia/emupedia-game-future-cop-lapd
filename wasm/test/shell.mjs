@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { launch } from './cdp.mjs';
-import { begin, skipMovies } from './game.mjs';
+import { begin, save, skipMovies } from './game.mjs';
 
 const data = process.env.FCOP_DATA;
 if (!data) {
@@ -30,6 +30,19 @@ const visit = async (options) => {
 };
 /** A control of the shell's settings given a value, as a choice in the panel does. */
 const set = (p, id, value, type = 'change') => p.evaluate(`(() => { const e = document.getElementById('${id}'); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event('${type}', { bubbles: true })); })()`);
+/** The contents of the file `name` as the page keeps it, or nothing. */
+const kept = (p, name) =>
+	p.evaluate(`(() => {
+		const key = Object.keys(localStorage).find((k) => k.toLowerCase().endsWith('/${name}'));
+		return key ? atob(localStorage.getItem(key)) : '';
+	})()`);
+// the page answers "yes" to confirm, and keeps what a download link would save in __export
+const SAVING = `window.confirm = () => true;
+	const click = HTMLAnchorElement.prototype.click;
+	HTMLAnchorElement.prototype.click = function () {
+		if (!this.download) return click.call(this);
+		fetch(this.href).then((r) => r.arrayBuffer()).then((b) => { window.__export = Array.from(new Uint8Array(b)); });
+	};`;
 /** The bar's settings panel, opened or closed. */
 const openPanel = (p) => p.evaluate(`document.getElementById('b-settings').click()`);
 /** A click on the panel's row that says `text`; whether there is one. */
@@ -80,6 +93,42 @@ try {
 	await p.sleep(2000);
 	assert((await p.screenshot()).length > 100_000, 'the effect draws the menu, not black');
 	await set(p, 'effect', 'off');
+
+	// Saved Data: the saved game is listed, exported, forgotten, and imported again
+	const q = await visit({ before: SAVING });
+	await save(q, 'alpha', () => q.click(300, 228));
+	const openSaved = async () => {
+		if (await q.evaluate(`document.getElementById('b-settings').getAttribute('aria-expanded') === 'true'`)) await openPanel(q);
+		await openPanel(q);
+		assert(await row(q, 'Game'), 'the Game section');
+		assert(await row(q, 'Saved Data'), 'its Saved Data');
+	};
+	await openSaved();
+	assert(await q.evaluate(`document.getElementById('bar-panel').textContent.includes('alpha')`), 'the save is listed');
+	await row(q, 'Export data');
+	await q.until('window.__export', 10_000);
+	const zip = await q.evaluate('window.__export');
+	const reloaded = `document.getElementById('status')?.textContent === 'Click to play'`;
+	await openSaved();
+	await row(q, 'Forget data');
+	await q.until(reloaded, 90_000);
+	assert.equal(await kept(q, 'save.cfg'), '', 'forgotten');
+	await begin(q);
+	await skipMovies(q);
+	await q.sleep(12_000);
+	await q.evaluate(`(() => {
+		const input = document.getElementById('pick-import');
+		const files = new DataTransfer();
+		files.items.add(new File([new Uint8Array(${JSON.stringify(zip)})], 'save.zip'));
+		input.files = files.files;
+		input.dispatchEvent(new Event('change'));
+	})()`);
+	await q.until(reloaded, 90_000);
+	assert((await kept(q, 'save.cfg')).includes('alpha'), 'the import brought the save back');
+	// a browser that refuses storage: the game goes on
+	const refused = await visit({ before: `Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); };` });
+	await save(refused, 'gamma', () => refused.click(300, 228));
+	assert.deepEqual(refused.errors, [], 'no errors in a page that keeps nothing');
 
 	// leaving a running game is asked about first
 	await p.open('about:blank');

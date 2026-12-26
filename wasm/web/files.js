@@ -54,21 +54,46 @@ function kept_in() {
 
 const text = (pointer, length) => new TextDecoder().decode(new Uint8Array(memory.buffer, pointer >>> 0, length).slice());
 
+function base64(bytes) {
+	let binary = '';
+	for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(at, at + 0x8000));
+	return btoa(binary);
+}
+
+// after an import or Forget, what the running game writes is not kept
+let frozen = false;
+export function freeze() {
+	frozen = true;
+}
+
+/** Keep `bytes` as the file `path`; throws when the browser refuses. */
+export function put(path, bytes) {
+	const to = kept_in();
+	if (!to) throw new Error('this browser keeps nothing for this page');
+	to.setItem(KEPT + path, base64(bytes));
+}
+
+/** Every kept file removed. */
+export function clear() {
+	const from = kept_in();
+	const keys = [];
+	for (let i = 0; i < (from?.length ?? 0); i++) if (from.key(i).startsWith(KEPT)) keys.push(from.key(i));
+	for (const key of keys) from.removeItem(key);
+}
+
 /** The game wrote the file at `path`: it is stored, as base64. */
 export function keep(path, length, data, size) {
+	if (frozen) return;
 	const name = text(path, length);
-	const bytes = new Uint8Array(memory.buffer, data >>> 0, size);
-	let binary = '';
-	for (let at = 0; at < size; at += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(at, at + 0x8000));
 	try {
-		kept_in()?.setItem(KEPT + name, btoa(binary));
+		put(name, new Uint8Array(memory.buffer, data >>> 0, size));
 	} catch (error) {
 		console.warn(`${name} is not kept: ${error.message}`);
 	}
 }
 
 export function forget(path, length) {
-	kept_in()?.removeItem(KEPT + text(path, length));
+	if (!frozen) kept_in()?.removeItem(KEPT + text(path, length));
 }
 
 /** The files kept from earlier visits, as [path, bytes]. */

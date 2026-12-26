@@ -34,3 +34,16 @@ export async function whiteInCorner(p) {
 		return n;
 	})()`);
 }
+
+/** SAVE GAME in the menu: in the slot `choose` picks, under `name`. */
+export async function save(p, name, choose) {
+	await p.click(157, 107); // "Save Game"
+	await p.until('fcop.dialog()', 10_000);
+	await choose();
+	await p.sleep(500);
+	for (const letter of name) await p.key(`Key${letter.toUpperCase()}`, letter.toUpperCase().charCodeAt(0), letter);
+	await p.click(261, 272); // "Ok"
+	await p.sleep(1000);
+	await p.click(320, 262); // "Game Saved Successfully."
+	await p.until('!fcop.dialog()', 10_000);
+}

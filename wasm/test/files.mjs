@@ -84,6 +84,16 @@ console.warn = warn;
 assert.match(glue.selftest_files_result(), /written back yes/, 'the game goes on');
 assert(warned.some((line) => line.includes('registry.txt')), 'and the page says what is not kept');
 
+// after an import or Forget, nothing the game writes is kept
+storage.setItem = (key, value) => stored.set(key, String(value));
+stored.clear();
+files.freeze();
+glue.set_manifest(JSON.stringify(manifest));
+console.error = () => {};
+await scheduler.run('selftest_files');
+console.error = error;
+assert.equal(stored.size, 0, 'nothing written back');
+
 // a later visit: the same size comes from what was kept, another size is fetched again
 fetched.length = 0;
 assert.equal(new TextDecoder().decode(await files.load('FCopLAPD/Missions/M2C', 5)), 'hello');

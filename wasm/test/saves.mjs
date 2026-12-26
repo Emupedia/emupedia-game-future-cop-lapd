@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { launch } from './cdp.mjs';
-import { begin, skipMovies, whiteInCorner } from './game.mjs';
+import { begin, save, skipMovies, whiteInCorner } from './game.mjs';
 
 const data = process.env.FCOP_DATA;
 if (!data) {
@@ -34,18 +34,6 @@ const kept = (p, name) =>
 	})()`);
 /** The effects' volume in the kept registry. */
 const volume = async (p) => /SfxVolume = dword:([0-9a-f]+)/.exec(await kept(p, 'registry.txt'))?.[1];
-/** SAVE GAME: in the slot `choose` picks, under `name`. */
-const save = async (p, name, choose) => {
-	await p.click(157, 107); // "Save Game"
-	await p.until('fcop.dialog()', 10_000);
-	await choose();
-	await p.sleep(500);
-	for (const letter of name) await p.key(`Key${letter.toUpperCase()}`, letter.toUpperCase().charCodeAt(0), letter);
-	await p.click(261, 272); // "Ok"
-	await p.sleep(1000);
-	await p.click(320, 262); // "Game Saved Successfully."
-	await p.until('!fcop.dialog()', 10_000);
-};
 const openPreferences = async (p) => {
 	await p.click(158, 244);
 	await p.until('fcop.dialog()', 10_000);

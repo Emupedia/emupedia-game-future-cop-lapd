@@ -58,7 +58,7 @@ async function play() {
 	for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, () => glue.resume_audio(), true);
 	const scheduler = drive(ex);
 	const sizer = createSizer(canvas, glue.resize);
-	const shell = createCanvasShell(shellOptions({ canvas, glue, sizer }));
+	const shell = createCanvasShell(shellOptions({ canvas, glue, sizer, files }));
 	shell.sound.attach(page.sound());
 	page.sound().setVolume(shell.sound.volume);
 	page.sound().setMuted(shell.sound.muted);
