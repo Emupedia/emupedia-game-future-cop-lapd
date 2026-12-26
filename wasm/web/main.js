@@ -1,5 +1,5 @@
 // The page: says what a browser lacks, loads the runtime, runs the game as the scheduler's first
-// thread and hands it the canvas, the input and the data files.
+// thread inside the Emupedia shell, and hands it the canvas, the input and the data files.
 const status = document.getElementById('status');
 const canvas = document.getElementById('game');
 const say = (text) => {
@@ -41,7 +41,7 @@ async function play() {
 	if (missing.length) return say(`This browser cannot run the game: it lacks ${missing.join(' and ')}. Try a current Chrome or Edge.`);
 	say('Loading the game…');
 	// (only now: these need what was just checked)
-	const [glue, { drive }, files, page] = await Promise.all([import('./fcop.js'), import('./sched.js'), import('./files.js'), import('./page.js')]);
+	const [glue, { drive }, files, page, { createCanvasShell }, { shellOptions }] = await Promise.all([import('./fcop.js'), import('./sched.js'), import('./files.js'), import('./page.js'), import('./shell/canvas-shell.js'), import('./shell-config.js')]);
 	const ex = await glue.default();
 	const list = await fetch('data/manifest.json', { cache: 'no-store' });
 	if (!list.ok) throw new Error(`data/manifest.json: HTTP ${list.status}`);
@@ -55,24 +55,28 @@ async function play() {
 	// the browser lets sound out only after a click or a key
 	for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, () => glue.resume_audio(), true);
 	const scheduler = drive(ex);
+	const shell = createCanvasShell(shellOptions({ canvas }));
 	page.useMemory(ex.memory);
 	page.whenShown(glue.frame_shown);
 	page.whenSound(glue.mix_audio);
 	page.whenExited(() => {
 		scheduler.stop();
-		say('The game has ended. Reload the page to play again.');
+		shell.stop();
+		shell.showEnd('Game ended', '');
 	});
 	// the screen's rate is the game's where the player chose none. It is measured before the game
 	// starts; a page out of sight shows no pictures, so then it comes when the page is seen
 	const measured = displayHz().then(glue.set_display_hz);
 	await Promise.race([measured, new Promise((done) => setTimeout(done, 1000))]);
 	// (for the checks: only test builds have these)
-	if (glue.frames) window.fcop = { video: glue.video_shown, frames: glue.frames, dialog: glue.dialog_open, depth: glue.depth_buffer, audio: glue.audio_callbacks, peak: glue.audio_peak, blends: glue.animation_blends };
+	if (glue.frames) window.fcop = { video: glue.video_shown, frames: glue.frames, dialog: glue.dialog_open, depth: glue.depth_buffer, audio: glue.audio_callbacks, peak: glue.audio_peak, blends: glue.animation_blends, shell };
 	// the game opens with its movies, and the browser lets them be heard only after a click or
 	// a key: it starts then. (Listening for the game's input only after that keeps the click
 	// from skipping the first movie)
 	say('Click to play');
 	await pressed();
+	shell.show();
+	shell.start();
 	events(glue, scheduler);
 	say('');
 	await scheduler.run('start');

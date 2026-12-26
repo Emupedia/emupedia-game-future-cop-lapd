@@ -40,7 +40,10 @@ export function movie_play(pointer, length, volume) {
 	movie.volume = volume;
 	movie.onerror = () => (failed = true);
 	movie.src = `data/${path.split('/').map(encodeURIComponent).join('/')}`;
-	document.body.append(movie);
+	// over the game's picture in the shell's frame, under its bar
+	const game = document.getElementById('game');
+	if (game?.parentElement?.classList.contains('frame')) game.after(movie);
+	else document.body.append(movie);
 	resume();
 }
 

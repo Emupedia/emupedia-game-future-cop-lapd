@@ -80,7 +80,15 @@ export async function launch({ args: more = [], log: onLog } = {}) {
 		const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
 		const to = (method, params) => send(method, params, sessionId);
 		const errors = [];
+		const asked = []; // the dialogs the page opened, by type
 		listeners.set(sessionId, (method, params) => {
+			if (method === 'Page.javascriptDialogOpening') {
+				asked.push(params.type);
+				// leaving is let happen; anything else is answered no, and is a fault
+				const leaving = params.type === 'beforeunload';
+				if (!leaving) errors.push(`dialog: ${params.message}`);
+				to('Page.handleJavaScriptDialog', { accept: leaving });
+			}
 			if (method === 'Runtime.exceptionThrown') errors.push(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text);
 			if (method === 'Runtime.consoleAPICalled' && params.type === 'error') errors.push(params.args.map((a) => a.value ?? a.description).join(' '));
 			if (method === 'Log.entryAdded' && params.entry.level === 'error') errors.push(`${params.entry.text} ${params.entry.url ?? ''}`);
@@ -107,13 +115,15 @@ export async function launch({ args: more = [], log: onLog } = {}) {
 		};
 		/** Where a point of the 640x480 picture is: it is shown as large as fits, and centred. */
 		const onPage = async (x, y) => {
-			const [w, h] = await evaluate('[document.getElementById("game").clientWidth, document.getElementById("game").clientHeight]');
+			// (the canvas may be anywhere in the page: inside the shell's frame)
+			const [left, top, w, h] = await evaluate('(({ left, top, width, height }) => [left, top, width, height])(document.getElementById("game").getBoundingClientRect())');
 			const s = Math.min(w / 640, h / 480);
-			return { x: (w - 640 * s) / 2 + x * s, y: (h - 480 * s) / 2 + y * s };
+			return { x: left + (w - 640 * s) / 2 + x * s, y: top + (h - 480 * s) / 2 + y * s };
 		};
 		const mouse = async (type, x, y, button = 'none') => to('Input.dispatchMouseEvent', { type, ...(await onPage(x, y)), button, clickCount: button === 'none' ? 0 : 1 });
 		return {
 			errors,
+			asked,
 			evaluate,
 			until,
 			sleep,

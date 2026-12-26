@@ -5,7 +5,7 @@
 // BINARYEN names the folder with wasm-merge (else it is looked for on PATH).
 // --test adds the exports that the checks in wasm/test use.
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, renameSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -26,6 +26,10 @@ const exe = resolve(process.env.FCOP_EXE);
 const env = { ...process.env, FCOP_EXE: exe, FCOP_GAME_DIR: game };
 const run = (command, args, cwd = root) => execFileSync(command, args, { cwd, env, stdio: 'inherit' });
 const read = (command, args, cwd = root) => execFileSync(command, args, { cwd, env, maxBuffer: 1 << 28 }).toString().trim();
+
+// the page around the game
+const shell = join(root, 'wasm', 'shell', 'web');
+if (!existsSync(join(shell, 'canvas-shell.js'))) fail('run git submodule update --init wasm/shell');
 
 const bindgen = read('wasm-bindgen', ['--version']);
 if (!bindgen.endsWith(BINDGEN)) fail(`wasm-bindgen ${BINDGEN} is needed, found: ${bindgen}`);
@@ -48,4 +52,5 @@ run(merge, [alone, 'env', join(game, 'game.wasm'), 'game', '-o', merged, '--all-
 rmSync(alone);
 renameSync(merged, alone);
 cpSync(join(root, 'wasm', 'web'), site, { recursive: true });
+cpSync(shell, join(site, 'shell'), { recursive: true });
 console.log(`built ${site}`);

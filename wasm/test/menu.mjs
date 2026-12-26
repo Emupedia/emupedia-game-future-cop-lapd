@@ -55,6 +55,7 @@ try {
 			return v && { from: v.currentSrc, at: v.currentTime, heard: v.webkitAudioDecodedByteCount, volume: v.volume };
 		})()`);
 		assert(movie?.from.endsWith('.mp4'), `the copy plays (${JSON.stringify(movie)})`);
+		assert(await page.evaluate(`!!document.querySelector('.frame > video#movie')`), 'the movie plays inside the frame');
 		assert(movie.at > 1 && movie.heard > 0 && movie.volume > 0, `it goes on, with sound (${JSON.stringify(movie)})`);
 		assert.deepEqual(await page.evaluate(`__fetched.filter((u) => /(ea_logo|intro)\\.mpg/i.test(u))`), [], 'the originals are not downloaded');
 		if (process.env.SHOT) await writeFile(process.env.SHOT.replace('.png', '-movie.png'), Buffer.from(await page.screenshot(), 'base64'));
@@ -246,9 +247,9 @@ try {
 		await quitting.click(156, 304);
 		await quitting.until('fcop.dialog()', 10_000); // "Do you really want to quit?"
 		await quitting.click(278, 262); // "Yes"
-		await quitting.until(`document.getElementById('status').textContent !== ''`, 30_000);
+		const ended = `document.querySelector('#overlay:not([hidden]) #overlay-title')?.textContent`;
+		await quitting.until(`${ended} === 'Game ended'`, 30_000);
 		await quitting.sleep(1000);
-		assert.match(await quitting.evaluate(`document.getElementById('status').textContent`), /has ended/);
 		assert.deepEqual(quitting.errors, [], 'no errors on quitting');
 	});
 
