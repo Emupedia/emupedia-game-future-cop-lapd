@@ -42,6 +42,19 @@ pub fn animation_blends() -> u32 {
     platform::anim::blends()
 }
 
+/// Whether the open dialog made from `template` has the control `id`.
+#[wasm_bindgen]
+pub fn dialog_has(template: u32, id: u32) -> bool {
+    platform::dialog::text_in(template, id).is_some()
+}
+
+/// The size missions are drawn at.
+#[wasm_bindgen]
+pub fn render_size() -> Vec<u32> {
+    let (w, h) = platform::display::render_size();
+    vec![w, h]
+}
+
 #[wasm_bindgen]
 pub fn dialog_open() -> bool {
     platform::dialog::any_open()

@@ -43,6 +43,10 @@ pub fn set_chosen(size: Option<(u32, u32)>) {
 
 /// The size to draw missions at.
 pub fn render_size() -> (u32, u32) {
+    // (in a browser the page's Scale sets the size: a saved one would override it)
+    if cfg!(target_arch = "wasm32") {
+        return window::window_size();
+    }
     chosen().unwrap_or_else(window::window_size)
 }
 

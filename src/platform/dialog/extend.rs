@@ -510,6 +510,11 @@ pub fn adjust(template: u32, t: &mut Template) {
             t.rect[3] += 15;
             t.items.push(Item { class: Class::Button, id: SKIP_INTRO, text: "Skip Intro Videos".into(), style: VISIBLE | TABSTOP | 3, ex_style: 0, rect: [7, y + 2, 120, 9] });
         }
+        // what a page cannot do, or would work against its bar: fullscreen and V-Sync, a size
+        // of its own (the bar's Scale) and the choice of renderer (the 3D one is used)
+        if cfg!(target_arch = "wasm32") {
+            t.items.retain(|i| ![RENDERER_LABEL, RENDERER, RESOLUTION, FULLSCREEN, VSYNC, DISPLAY_MODE_LABEL, WINDOW_NOTE].contains(&i.id));
+        }
     }
 }
 
@@ -887,7 +892,11 @@ pub fn ok(d: &mut Dialog) {
             _ => None,
         });
         if let Some(f) = fps {
-            crate::platform::fps::set_chosen(f);
+            use crate::platform::fps;
+            // (in a browser "Ok" leaves an unchosen rate following the screen)
+            if !(cfg!(target_arch = "wasm32") && fps::keeps_display(fps::stored(), fps::chosen(), f)) {
+                fps::set_chosen(f);
+            }
         }
         if let Some(on) = d.control(SHOW_FPS).map(|c| c.check != 0) {
             crate::platform::stats::set_enabled(on);

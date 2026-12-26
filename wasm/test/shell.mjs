@@ -130,6 +130,28 @@ try {
 	await save(refused, 'gamma', () => refused.click(300, 228));
 	assert.deepEqual(refused.errors, [], 'no errors in a page that keeps nothing');
 
+	// Preferences without what a page cannot do; "Ok" leaves the frame rate following the screen
+	const r = await visit();
+	await r.click(158, 244);
+	await r.until('fcop.dialog()', 10_000);
+	for (const id of [0x7e01, 0x7e03, 0x7e04, 0x7e20]) assert(!(await r.evaluate(`fcop.has(101, ${id})`)), `control ${id.toString(16)} is hidden`);
+	assert(await r.evaluate('fcop.has(101, 0x7e21)'), 'Show FPS stays');
+	await r.click(160, 428); // "Ok"
+	await r.until('!fcop.dialog()', 10_000);
+	assert(!(await kept(r, 'registry.txt')).includes('FrameRate'), 'the rate still follows the screen');
+	// a registry as a native game folder could bring: the software renderer and 320x200
+	const edited = await r.evaluate(`(() => {
+		const k = Object.keys(localStorage).find((k) => k.endsWith('/registry.txt'));
+		const text = atob(localStorage.getItem(k)).replace(/^Group = .*$/m, 'Group = sz:Software\\nRenderSize = dword:014000c8');
+		localStorage.setItem(k, btoa(text));
+		return text;
+	})()`);
+	assert.match(edited, /Group = sz:Software/);
+	const s = await visit();
+	await s.click(484, 303); // START
+	await s.until('fcop.depth()', 60_000); // the 3D renderer
+	assert.deepEqual(await s.evaluate('Array.from(fcop.render())'), await s.evaluate(`[document.getElementById('game').width, document.getElementById('game').height]`), 'drawn at the window size');
+
 	// leaving a running game is asked about first
 	await p.open('about:blank');
 	assert.deepEqual(p.asked, ['beforeunload'], 'the shell asks before the page is left');

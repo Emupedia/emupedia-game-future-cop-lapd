@@ -149,19 +149,25 @@ fn display_default() -> u32 {
 }
 
 /// What the player saved (frames per second, 0: the original), if anything.
-fn saved() -> Option<u32> {
+pub fn stored() -> Option<u32> {
     let fps = advapi32::value("", "FrameRate").and_then(|(_, d)| Some(u32::from_le_bytes(d.get(..4)?.try_into().ok()?)))?;
     Some(if CHOICES.contains(&fps) { fps } else { 0 })
 }
 
+/// Whether Preferences' "Ok" leaves the rate unsaved, to follow the screen in the browser: none
+/// was saved, and the list still shows the default.
+pub fn keeps_display(stored: Option<u32>, chosen: u32, picked: u32) -> bool {
+    stored.is_none() && picked == chosen
+}
+
 /// The rate chosen (frames per second, 0: the original), or the default.
 pub fn chosen() -> u32 {
-    saved().unwrap_or_else(display_default)
+    stored().unwrap_or_else(display_default)
 }
 
 /// At start, after the EXE is loaded.
 pub fn init() {
-    RATE.store(saved().unwrap_or(DISPLAY), Ordering::Relaxed);
+    RATE.store(stored().unwrap_or(DISPLAY), Ordering::Relaxed);
 }
 
 /// The rate in effect now.
@@ -893,5 +899,17 @@ pub fn frame_shown() {
             eprintln!("fps: {fps:.1}");
         }
         *c = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::keeps_display;
+
+    #[test]
+    fn ok_keeps_the_display_rate_when_nothing_was_chosen_or_changed() {
+        assert!(keeps_display(None, 60, 60));
+        assert!(!keeps_display(None, 60, 120)); // the player picked another
+        assert!(!keeps_display(Some(60), 60, 60)); // stored: saved again
     }
 }
