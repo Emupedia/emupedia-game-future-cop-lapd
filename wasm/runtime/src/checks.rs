@@ -18,11 +18,6 @@ pub fn smoke() -> u32 {
 }
 
 #[wasm_bindgen]
-pub fn frames() -> u32 {
-    platform::window::frames()
-}
-
-#[wasm_bindgen]
 pub fn depth_buffer() -> bool {
     platform::glide::has_depth_buffer()
 }

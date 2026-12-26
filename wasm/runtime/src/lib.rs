@@ -39,6 +39,12 @@ pub fn file_failed(id: u32) {
     fcop::host::web::fs::answer(id, None);
 }
 
+/// Pictures shown so far: the shell's frame rate counter.
+#[wasm_bindgen]
+pub fn frames() -> u32 {
+    window::frames()
+}
+
 #[wasm_bindgen]
 pub fn set_canvas(canvas: web_sys::HtmlCanvasElement) {
     window::set_canvas(canvas);

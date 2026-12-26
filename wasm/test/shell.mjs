@@ -28,6 +28,8 @@ const visit = async (options) => {
 	await p.sleep(12_000);
 	return p;
 };
+/** A control of the shell's settings given a value, as a choice in the panel does. */
+const set = (p, id, value, type = 'change') => p.evaluate(`(() => { const e = document.getElementById('${id}'); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event('${type}', { bubbles: true })); })()`);
 /** The bar's settings panel, opened or closed. */
 const openPanel = (p) => p.evaluate(`document.getElementById('b-settings').click()`);
 /** A click on the panel's row that says `text`; whether there is one. */
@@ -49,6 +51,35 @@ try {
 	await openPanel(p); // closes it
 	await p.click(158, 244); // PREFERENCES, in the game's picture
 	await p.until('fcop.dialog()', 10_000);
+	await p.key('Escape', 27);
+	await p.until('!fcop.dialog()', 10_000);
+
+	// the bar's sound, on the game's output
+	await set(p, 'volume', '0', 'input');
+	assert.equal(await p.evaluate('fcop.level()'), 0, 'the bar silences the game');
+	await set(p, 'volume', '80', 'input');
+	assert(Math.abs((await p.evaluate('fcop.level()')) - 0.8) < 0.01, 'and brings it back');
+	// Scale 0.5x: a smaller picture, the mouse still on the menu, also after the window changes
+	const size = (start) => p.evaluate(`[...document.getElementById('picturesize').options].find((o) => o.textContent.startsWith('${start}')).value`);
+	await set(p, 'picturesize', await size('0.5x'));
+	const halved = `document.getElementById('game').width < document.getElementById('game').clientWidth * devicePixelRatio * 0.55`;
+	await p.until(halved, 5_000);
+	await p.resize(1920, 1200);
+	await p.sleep(1000);
+	assert(await p.evaluate(halved), 'still halved in another window');
+	await p.click(158, 244);
+	await p.until('fcop.dialog()', 10_000);
+	await p.key('Escape', 27);
+	await p.until('!fcop.dialog()', 10_000);
+	await p.resize(1280, 960);
+	await set(p, 'picturesize', await size('1x'));
+	await p.until(`document.getElementById('game').width === document.getElementById('game').clientWidth * devicePixelRatio`, 5_000);
+	// a screen effect shows a picture
+	await p.evaluate(`(() => { const s = document.getElementById('effect'); s.value = [...s.options].find((o) => o.value !== 'off').value; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+	await p.until(`!!document.querySelector('.frame > canvas.display')`, 10_000);
+	await p.sleep(2000);
+	assert((await p.screenshot()).length > 100_000, 'the effect draws the menu, not black');
+	await set(p, 'effect', 'off');
 
 	// leaving a running game is asked about first
 	await p.open('about:blank');

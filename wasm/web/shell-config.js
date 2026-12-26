@@ -3,15 +3,21 @@
 
 const ABOUT = `<section class="about-block" data-about="game">
 	<h3>Future Cop: L.A.P.D.</h3>
-	<p>A shooter made by EA Redwood Shores and published by Electronic Arts in 1998. You drive X1-Alpha, a police mech that walks or hovers, against the gangs that hold Los Angeles.</p>
+	<p>A game published by Electronic Arts in 1998: you fight for Los Angeles in a police machine that walks or hovers.</p>
 	<p>This page runs the native Rust port of the game, built for the browser. The saved games and settings stay in this browser.</p>
 </section>`;
 
-/** The options createCanvasShell takes. `canvas`: the game's. */
-export function shellOptions({ canvas }) {
+/** The options createCanvasShell takes. `canvas`: the game's; `glue`: the runtime; `sizer`:
+ * the canvas's size (sizer.js). */
+export function shellOptions({ canvas, glue, sizer }) {
 	return {
 		id: 'fcop',
 		canvas,
+		// Scale: the size the game draws at, down to the smallest it can
+		picture: { size: sizer.ask, density: () => window.devicePixelRatio || 1, min: { width: 640, height: 480 }, renderer: 'WebGL 2' },
+		aspect: true,
+		capture: false, // (the game does not turn with the mouse)
+		frames: () => glue.frames(),
 		stage: { label: 'Future Cop', about: ABOUT },
 		bar: {
 			about: { label: 'About Future Cop', help: 'The game: what it is, who made it, and what this page runs.' },

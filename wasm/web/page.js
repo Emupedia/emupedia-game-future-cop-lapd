@@ -37,7 +37,8 @@ export function movie_play(pointer, length, volume) {
 	movie = document.createElement('video');
 	movie.id = 'movie';
 	movie.playsInline = true;
-	movie.volume = volume;
+	movieVolume = volume;
+	movie.volume = volume * heard();
 	movie.onerror = () => (failed = true);
 	movie.src = `data/${path.split('/').map(encodeURIComponent).join('/')}`;
 	// over the game's picture in the shell's frame, under its bar
@@ -60,7 +61,8 @@ export function movie_pause(on) {
 }
 
 export function movie_volume(volume) {
-	if (movie) movie.volume = volume;
+	movieVolume = volume;
+	if (movie) movie.volume = volume * heard();
 }
 
 export function movie_stop() {
@@ -83,6 +85,38 @@ function resume() {
 // (a page out of sight is silent)
 globalThis.document?.addEventListener('visibilitychange', () => (document.hidden ? movie?.pause() : resume()));
 
+// The bar's volume and mute, on everything the game plays
+let level = 0.8;
+let muted = false;
+let gain;
+let movieVolume = 1;
+const heard = () => (muted ? 0 : level);
+function applyLevel() {
+	if (gain) gain.gain.value = heard();
+	if (movie) movie.volume = movieVolume * heard();
+}
+
+/** The game's sound for the shell's bar (`shell.sound.attach`). */
+export function sound() {
+	return {
+		setVolume(value) {
+			level = value;
+			applyLevel();
+		},
+		setMuted(on) {
+			muted = on;
+			applyLevel();
+		},
+		unlock: () => audio_resume(),
+		get ctx() {
+			return audio;
+		},
+	};
+}
+
+/** The level in effect, for the checks. */
+export const volumeLevel = () => heard();
+
 // The game's sound: buffers of its mixer's output, one after another, two ahead of the audio
 // clock. A buffer that is late (the page was busy) starts from now, never over the one before.
 const FRAMES = 2048;
@@ -103,6 +137,9 @@ export function audio_open() {
 		console.warn(`no sound: ${error.message}`);
 		return 0;
 	}
+	gain = audio.createGain();
+	gain.connect(audio.destination);
+	applyLevel();
 	audio.onstatechange = begin;
 	// (running at once after a click: the game is asked for sound after this call, not inside it)
 	setTimeout(begin);
@@ -131,7 +168,7 @@ function queue() {
 	}
 	const source = audio.createBufferSource();
 	source.buffer = buffer;
-	source.connect(audio.destination);
+	source.connect(gain);
 	source.onended = queue;
 	next = Math.max(next, audio.currentTime + 0.005);
 	source.start(next);

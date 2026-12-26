@@ -42,6 +42,7 @@ async function play() {
 	say('Loading the game…');
 	// (only now: these need what was just checked)
 	const [glue, { drive }, files, page, { createCanvasShell }, { shellOptions }] = await Promise.all([import('./fcop.js'), import('./sched.js'), import('./files.js'), import('./page.js'), import('./shell/canvas-shell.js'), import('./shell-config.js')]);
+	const { createSizer } = await import('./sizer.js');
 	const ex = await glue.default();
 	const list = await fetch('data/manifest.json', { cache: 'no-store' });
 	if (!list.ok) throw new Error(`data/manifest.json: HTTP ${list.status}`);
@@ -50,12 +51,17 @@ async function play() {
 	glue.set_manifest(JSON.stringify(entries.map(([path, size]) => [path, size])));
 	// the saves and settings of earlier visits, over what the server has
 	for (const [path, bytes] of files.kept()) glue.file_kept(path, bytes);
-	canvas.getContext('webgl2', { alpha: false, antialias: false });
+	// (the picture kept once shown: the shell's effects, scalers and filler copy it)
+	canvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true });
 	glue.set_canvas(canvas);
 	// the browser lets sound out only after a click or a key
 	for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, () => glue.resume_audio(), true);
 	const scheduler = drive(ex);
-	const shell = createCanvasShell(shellOptions({ canvas }));
+	const sizer = createSizer(canvas, glue.resize);
+	const shell = createCanvasShell(shellOptions({ canvas, glue, sizer }));
+	shell.sound.attach(page.sound());
+	page.sound().setVolume(shell.sound.volume);
+	page.sound().setMuted(shell.sound.muted);
 	page.useMemory(ex.memory);
 	page.whenShown(glue.frame_shown);
 	page.whenSound(glue.mix_audio);
@@ -69,7 +75,7 @@ async function play() {
 	const measured = displayHz().then(glue.set_display_hz);
 	await Promise.race([measured, new Promise((done) => setTimeout(done, 1000))]);
 	// (for the checks: only test builds have these)
-	if (glue.frames) window.fcop = { video: glue.video_shown, frames: glue.frames, dialog: glue.dialog_open, depth: glue.depth_buffer, audio: glue.audio_callbacks, peak: glue.audio_peak, blends: glue.animation_blends, shell };
+	if (glue.smoke) window.fcop = { video: glue.video_shown, frames: glue.frames, dialog: glue.dialog_open, depth: glue.depth_buffer, audio: glue.audio_callbacks, peak: glue.audio_peak, blends: glue.animation_blends, level: page.volumeLevel, shell };
 	// the game opens with its movies, and the browser lets them be heard only after a click or
 	// a key: it starts then. (Listening for the game's input only after that keeps the click
 	// from skipping the first movie)
@@ -77,21 +83,23 @@ async function play() {
 	await pressed();
 	shell.show();
 	shell.start();
-	events(glue, scheduler);
+	events(glue, scheduler, sizer);
+	// the Scale and Frame rate choices are given to the game once it draws
+	const drawn = setInterval(() => {
+		if (!glue.frames()) return;
+		clearInterval(drawn);
+		shell.picture.apply();
+	}, 100);
 	say('');
 	await scheduler.run('start');
 }
 
 /** The canvas's size, the mouse, the keys, the focus and whether the page is in sight. */
-function events(game, scheduler) {
-	const size = () => {
-		const scale = window.devicePixelRatio || 1;
-		game.resize(Math.max(1, Math.round(canvas.clientWidth * scale)), Math.max(1, Math.round(canvas.clientHeight * scale)));
-	};
-	new ResizeObserver(size).observe(canvas);
+function events(game, scheduler, sizer) {
+	new ResizeObserver(sizer.refresh).observe(canvas);
 	// (a move to a screen of another scale changes the pixels, not the size)
-	window.addEventListener('resize', size);
-	size();
+	window.addEventListener('resize', sizer.refresh);
+	sizer.refresh();
 
 	const at = (event) => {
 		const box = canvas.getBoundingClientRect();
