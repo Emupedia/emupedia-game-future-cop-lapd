@@ -109,6 +109,12 @@ static MODE: Choice = Choice { v: AtomicU32::new(u32::MAX), value: "Shadows", en
 static QUALITY: Choice = Choice { v: AtomicU32::new(u32::MAX), value: "ShadowQuality", env: "FCOP_SHADOW_QUALITY", names: &["low", "mid", "high", "ultra"], default: 1 };
 
 pub fn mode() -> Mode {
+    // the browser gets no depth attachment (`glide::gbuffer`), which our shadows are drawn
+    // with: none there, whatever is kept, and the game's own round ones stay (kept casters
+    // that nothing empties filled the memory until the game stopped)
+    if cfg!(target_arch = "wasm32") {
+        return Mode::Off;
+    }
     match MODE.get() {
         1 => Mode::ScreenSpace,
         2 if MAP_OFFERED || std::env::var_os("FCOP_SHADOWS").is_some() => Mode::Map,
