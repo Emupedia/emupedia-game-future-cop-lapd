@@ -60,6 +60,7 @@ const placeOf = new Map(actions.map((a) => [a.id, a.at]));
  * `bind(player, action, vk)` (0: none), `reset()` and `vk(code)` (0: the game has no such key). */
 export function createGameKeys({ state, bind, reset, vk }) {
 	let codes; // virtual key -> code, made once the runtime answers
+	let moved = null; // the key an action had before the one just bound to it
 	const codeOf = (key) => {
 		if (!codes) {
 			codes = new Map();
@@ -94,9 +95,21 @@ export function createGameKeys({ state, bind, reset, vk }) {
 		code: (key) => (MOUSE.some((b) => b.key === String(key)) ? '' : codeOf(key)),
 		read,
 		bind(key, id) {
+			// the shell binds the new key first and frees the old one after it: the game has
+			// freed it then, and it may still be another action's
+			if (!id && key === moved) {
+				moved = null;
+				return;
+			}
+			moved = null;
 			const to = id ?? read()[key];
 			const place = to && placeOf.get(to);
-			if (place) bind(place[0], place[1], id ? Number(key) : 0);
+			if (!place) return;
+			if (id) {
+				const before = String(state()?.keys[place[0]][place[1]] ?? 0);
+				if (read()[before] === id) moved = before;
+			}
+			bind(place[0], place[1], id ? Number(key) : 0);
 		},
 		reset: () => reset(),
 	};

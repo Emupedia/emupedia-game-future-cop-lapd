@@ -6,6 +6,8 @@ let arrived;
 let failed;
 let cache; // Cache Storage, or what configure() gave
 let storage; // localStorage, or what configure() gave
+let problem; // told when the browser refuses to keep a file
+const failed_to_keep = new Set(); // the files it last refused
 const KEPT = 'fcop-file:'; // (the origin's storage is shared with its other pages)
 let changed = new Map(); // path -> when the server's file last changed
 let fetcher = async (path) => {
@@ -17,9 +19,9 @@ let fetcher = async (path) => {
 const encoded = (path) => path.split('/').map(encodeURIComponent).join('/');
 
 /** memory, the runtime's `file_arrived` and `file_failed`, and the files' times of change; tests
- *  also give cache, fetcher and storage. */
+ *  also give cache, fetcher and storage. problem(error): the browser would not keep a file. */
 export function configure(options) {
-	({ memory, arrived, failed, cache, storage } = options);
+	({ memory, arrived, failed, cache, storage, problem } = options);
 	changed = options.changed ?? changed;
 	fetcher = options.fetcher ?? fetcher;
 }
@@ -73,6 +75,13 @@ export function put(path, bytes) {
 	to.setItem(KEPT + path, base64(bytes));
 }
 
+export function remove(path) {
+	kept_in()?.removeItem(KEPT + path);
+}
+
+/** The files the game wrote that the browser would not keep. */
+export const failures = () => [...failed_to_keep];
+
 /** Every kept file removed. */
 export function clear() {
 	const from = kept_in();
@@ -87,8 +96,11 @@ export function keep(path, length, data, size) {
 	const name = text(path, length);
 	try {
 		put(name, new Uint8Array(memory.buffer, data >>> 0, size));
+		failed_to_keep.delete(name);
 	} catch (error) {
 		console.warn(`${name} is not kept: ${error.message}`);
+		failed_to_keep.add(name);
+		problem?.(error);
 	}
 }
 

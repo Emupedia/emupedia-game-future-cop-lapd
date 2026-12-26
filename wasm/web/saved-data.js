@@ -41,7 +41,13 @@ export function createSavedData(files) {
 	return {
 		accept: '.zip,.cfg,.txt,.json',
 		available: () => true,
-		files: () => files.kept().filter(([path]) => NAMES.includes(base(path))).map(([name, bytes]) => ({ name, bytes })),
+		files() {
+			const list = files.kept().filter(([path]) => NAMES.includes(base(path))).map(([name, bytes]) => ({ name, bytes }));
+			const missing = files.failures?.() ?? [];
+			// (the shell says these after the download, or instead of it)
+			if (missing.length) list.notes = [`This browser would not keep ${missing.map(base).join(', ')}: the export lacks it, or has an older one.`];
+			return list;
+		},
 		importable,
 		read(entries) {
 			const parts = new Map();
@@ -62,9 +68,24 @@ export function createSavedData(files) {
 			return { lines, parts, unusable };
 		},
 		apply(parts) {
-			// (the running game must not write its own back before the page restarts)
+			const before = new Map(files.kept());
+			const written = [];
+			try {
+				for (const [path, bytes] of parts) {
+					files.put(path, bytes);
+					written.push(path);
+				}
+			} catch (error) {
+				// refused: what was there comes back, and the game goes on
+				for (const path of written) {
+					if (before.has(path)) files.put(path, before.get(path));
+					else files.remove(path);
+				}
+				throw error;
+			}
+			// (the running game must not write its own back before the page restarts; none of its
+			// threads runs between the writes above and here)
 			files.freeze();
-			for (const [path, bytes] of parts) files.put(path, bytes);
 		},
 	};
 }

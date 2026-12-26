@@ -73,6 +73,8 @@ assert.equal(glue.selftest_files_result(), 'registry a=1; autosave 9 2 3; gone n
 const { warn } = console;
 const warned = [];
 console.warn = (...args) => warned.push(args.join(' '));
+const problems = [];
+files.configure({ memory: ex.memory, arrived: glue.file_arrived, failed: glue.file_failed, cache, fetcher, storage, problem: (error) => problems.push(error.message) });
 storage.setItem = () => {
 	throw new Error('QuotaExceededError');
 };
@@ -83,6 +85,8 @@ console.error = error;
 console.warn = warn;
 assert.match(glue.selftest_files_result(), /written back yes/, 'the game goes on');
 assert(warned.some((line) => line.includes('registry.txt')), 'and the page says what is not kept');
+assert(files.failures().includes('FCopLAPD/registry.txt'), 'remembered for Export');
+assert(problems.length, 'and the player is told');
 
 // after an import or Forget, nothing the game writes is kept
 storage.setItem = (key, value) => stored.set(key, String(value));

@@ -32,5 +32,24 @@ assert.deepEqual(got.unusable, ['controls.txt']);
 assert(got.lines.some((line) => line.includes('1 saved game')), got.lines.join('; '));
 await data.apply(got.parts);
 // (the running game writes nothing back over it from here on)
-assert.deepEqual(calls, ['freeze', 'put FCopLAPD/save.cfg']);
+assert.deepEqual(calls, ['put FCopLAPD/save.cfg', 'freeze']);
+
+// a refused import leaves what was there, and the game's writes are still kept
+const stored = new Map([['FCopLAPD/save.cfg', cfg(['alpha'])]]);
+const frozen = [];
+const full = createSavedData({
+	kept: () => [...stored],
+	put: (path, b) => {
+		if (path.endsWith('registry.txt')) throw new Error('full');
+		stored.set(path, b);
+	},
+	remove: (path) => stored.delete(path),
+	freeze: () => frozen.push('freeze'),
+});
+assert.throws(() => full.apply(new Map([['FCopLAPD/save.cfg', cfg(['gamma'])], ['FCopLAPD/registry.txt', bytes('y')]])), /full/);
+assert.deepEqual(saveNames(stored.get('FCopLAPD/save.cfg')), ['alpha'], 'what was there is back');
+assert.deepEqual(frozen, []);
+// what the browser would not keep is said at Export
+const missing = createSavedData({ ...files, failures: () => ['FCopLAPD/save.cfg'] });
+assert(missing.files().notes?.some((note) => note.includes('save.cfg')), 'Export says what is missing');
 console.log('saved-data: ok');

@@ -47,7 +47,8 @@ async function play() {
 	const list = await fetch('data/manifest.json', { cache: 'no-store' });
 	if (!list.ok) throw new Error(`data/manifest.json: HTTP ${list.status}`);
 	const entries = await list.json();
-	files.configure({ memory: ex.memory, arrived: glue.file_arrived, failed: glue.file_failed, changed: new Map(entries.map(([path, , stamp]) => [path, stamp])) });
+	// (the game writes files only once it runs, when the shell below is made)
+	files.configure({ memory: ex.memory, arrived: glue.file_arrived, failed: glue.file_failed, changed: new Map(entries.map(([path, , stamp]) => [path, stamp])), problem: (error) => shell.storageProblem(error) });
 	glue.set_manifest(JSON.stringify(entries.map(([path, size]) => [path, size])));
 	// the saves and settings of earlier visits, over what the server has
 	for (const [path, bytes] of files.kept()) glue.file_kept(path, bytes);
@@ -120,8 +121,9 @@ function events(game, scheduler, sizer) {
 		{ passive: false },
 	);
 
-	// the keys the browser keeps: reload, full screen, its tools, tabs
-	const browsers = (event) => ['F5', 'F11', 'F12'].includes(event.code) || ((event.ctrlKey || event.metaKey) && ['KeyR', 'KeyL', 'KeyT', 'KeyN', 'KeyW'].includes(event.code));
+	// the keys the browser keeps: reload, full screen, its tools. Ctrl+W, T and N go to the game
+	// (Ctrl is its special weapon): the browser takes them itself where the page has no say
+	const browsers = (event) => ['F5', 'F11', 'F12'].includes(event.code) || ((event.ctrlKey || event.metaKey) && ['KeyR', 'KeyL'].includes(event.code));
 	// what a key types, as Windows sends it in WM_CHAR
 	const TYPED = { Enter: 13, Backspace: 8, Tab: 9, Escape: 27 };
 	window.addEventListener('keydown', (event) => {
@@ -132,8 +134,8 @@ function events(game, scheduler, sizer) {
 		if (typed !== undefined && typed < 256) game.input_char(typed);
 	});
 	window.addEventListener('keyup', (event) => {
-		if (browsers(event)) return;
-		event.preventDefault();
+		if (!browsers(event)) event.preventDefault();
+		// (every key let go reaches the game: one let go while Ctrl is held would stick)
 		game.input_key(event.code, false, false);
 	});
 

@@ -29,6 +29,24 @@ assert.deepEqual(provider.mouse.buttons.map((b) => b.key), ['1', '2', '4', '5', 
 assert.equal(provider.label('2'), 'Right button');
 provider.reset();
 assert.equal(calls.at(-1), 'reset');
+// the shell binds the new key first, then frees the old one (bar.js, writeGameKeys): a key another
+// action shares stays there. (This made-up game binds as the game does: the key leaves the others)
+const shared = [keys[0].slice(), keys[1].slice()];
+const game = createGameKeys({
+	state: () => ({ keys: shared }),
+	bind: (p, a, key) => {
+		if (key) for (const player of shared) player.forEach((v, i) => v === key && (player[i] = 0));
+		shared[p][a] = key;
+	},
+	reset() {},
+	vk: () => 0,
+});
+game.bind('73', 'p1.gun');
+game.bind('32', null);
+assert.equal(shared[0][4], 73);
+assert.equal(shared[1][4], 32, "player 2's gun keeps its key");
+game.bind('73', null); // "Leave this key empty"
+assert.equal(shared[0][4], 0);
 // before the game has started there is nothing to show
 assert.equal(createGameKeys({ state: () => null, bind() {}, reset() {}, vk: () => 0 }).available(), false);
 console.log('game-keys: ok');

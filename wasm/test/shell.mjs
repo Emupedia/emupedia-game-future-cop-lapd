@@ -97,11 +97,11 @@ try {
 	// Saved Data: the saved game is listed, exported, forgotten, and imported again
 	const q = await visit({ before: SAVING });
 	await save(q, 'alpha', () => q.click(300, 228));
-	const openSaved = async () => {
-		if (await q.evaluate(`document.getElementById('b-settings').getAttribute('aria-expanded') === 'true'`)) await openPanel(q);
-		await openPanel(q);
-		assert(await row(q, 'Game'), 'the Game section');
-		assert(await row(q, 'Saved Data'), 'its Saved Data');
+	const openSaved = async (page = q) => {
+		if (await page.evaluate(`document.getElementById('b-settings').getAttribute('aria-expanded') === 'true'`)) await openPanel(page);
+		await openPanel(page);
+		assert(await row(page, 'Game'), 'the Game section');
+		assert(await row(page, 'Saved Data'), 'its Saved Data');
 	};
 	await openSaved();
 	assert(await q.evaluate(`document.getElementById('bar-panel').textContent.includes('alpha')`), 'the save is listed');
@@ -128,6 +128,9 @@ try {
 	// a browser that refuses storage: the game goes on
 	const refused = await visit({ before: `Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); };` });
 	await save(refused, 'gamma', () => refused.click(300, 228));
+	await openSaved(refused);
+	await row(refused, 'Export data');
+	await refused.until(`/would not keep[^:]*save\\.cfg/.test(document.getElementById('toast').textContent)`, 5_000);
 	assert.deepEqual(refused.errors, [], 'no errors in a page that keeps nothing');
 
 	// Preferences without what a page cannot do; "Ok" leaves the frame rate following the screen
@@ -215,8 +218,8 @@ try {
 	await x.until('fcop.settings.state()', 10_000);
 	await openKeys(x);
 	assert(await row(x, 'Move forward'), 'its row');
-	await x.key('KeyI', 73, 'i');
-	await x.until(`${bound} === 73`, 5_000);
+	await x.key('KeyW', 87, 'w');
+	await x.until(`${bound} === 87`, 5_000);
 	await openPanel(x); // closes it
 	await x.click(484, 303); // START
 	await x.until('fcop.depth()', 60_000);
@@ -226,13 +229,19 @@ try {
 	const still = await place();
 	await x.sleep(2000);
 	assert(moved(still, await place()) < 0.05, 'standing still');
-	await x.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyI', key: 'i' }))`);
-	await x.sleep(3000);
-	await x.evaluate(`window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyI', key: 'i' }))`);
+	// (with Ctrl held, the special weapon, as a player walks and shoots; let go with it held too)
+	const key = (type) => x.evaluate(`window.dispatchEvent(new KeyboardEvent('${type}', { code: 'KeyW', key: 'w', ctrlKey: true }))`);
+	await key('keydown');
+	await x.sleep(1500);
+	await key('keyup');
 	const walked = moved(still, await place());
-	assert(walked > 0.5, `the robot walks with the new key (${walked.toFixed(2)})`);
+	assert(walked > 0.3, `the robot walks with the new key, Ctrl held (${walked.toFixed(2)})`);
+	await x.sleep(1000);
+	const after = await place();
+	await x.sleep(2000);
+	assert(moved(after, await place()) < 0.05, 'a key let go with Ctrl held is let go');
 	const y = await visit();
-	await y.until(`${bound} === 73`, 10_000);
+	await y.until(`${bound} === 87`, 10_000);
 	await openKeys(y);
 	assert(await row(y, 'Reset the keys'), 'the reset row');
 	await y.until(`${bound} === 38`, 5_000);
