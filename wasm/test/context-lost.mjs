@@ -26,7 +26,6 @@ try {
 	await page.open(url);
 	await begin(page);
 	await skipMovies(page);
-	await page.sleep(12_000);
 
 	await page.evaluate(`document.getElementById('game').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext()`);
 	await page.sleep(2000);

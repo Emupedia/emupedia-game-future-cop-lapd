@@ -38,7 +38,6 @@ try {
 	await page.open(url);
 	await begin(page);
 	await skipMovies(page);
-	await page.sleep(12_000);
 	await page.click(506, 47); // "map": Precinct Assault, which starts without a briefing
 	await page.sleep(1000);
 	await page.click(484, 303); // START

@@ -18,6 +18,9 @@ export async function skipMovies(p) {
 		// (Space ends a movie)
 		if (playing) await p.key('Space', 32, ' ');
 	}
+	// the menu is painted a while after them (a black picture packs small)
+	for (let end = Date.now() + 90_000; (await p.screenshot()).length <= 50_000; await p.sleep(500)) assert(Date.now() < end, 'the menu is painted');
+	await p.sleep(1000);
 }
 
 /** Preferences' drop-down for the frame rate display: opened, and `choice` taken (0 off, 1 top

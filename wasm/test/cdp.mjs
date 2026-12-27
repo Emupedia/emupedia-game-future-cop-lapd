@@ -60,6 +60,7 @@ export async function launch({ args: more = [], log: onLog } = {}) {
 	socket.onmessage = ({ data }) => {
 		const message = JSON.parse(data);
 		if (message.id) {
+			if (!answers.has(message.id)) return; // (answered too late)
 			const { resolve, reject } = answers.get(message.id);
 			answers.delete(message.id);
 			if (message.error) reject(new Error(`${message.error.message} ${message.error.data ?? ''}`));
@@ -68,10 +69,20 @@ export async function launch({ args: more = [], log: onLog } = {}) {
 			listeners.get(message.sessionId)?.(message.method, message.params);
 		}
 	};
+	// (a call the browser never answers, as a picture of a tab it does not draw, fails by name
+	// rather than holding the check until its time is up)
 	const send = (method, params = {}, sessionId) =>
 		new Promise((resolve, reject) => {
 			const id = ++last;
-			answers.set(id, { resolve, reject });
+			const limit = setTimeout(() => {
+				answers.delete(id);
+				reject(new Error(`the browser did not answer ${method} within 60 s`));
+			}, 60_000);
+			const done = (settle) => (value) => {
+				clearTimeout(limit);
+				settle(value);
+			};
+			answers.set(id, { resolve: done(resolve), reject: done(reject) });
 			socket.send(JSON.stringify({ id, method, params, sessionId }));
 		});
 
@@ -136,6 +147,12 @@ export async function launch({ args: more = [], log: onLog } = {}) {
 			mouseToFrame: (x, y) => mouse('mouseMoved', x, y),
 			/** The pointer moved to (x, y) of the page itself. */
 			hover: (x, y) => to('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }),
+			/** A left click at (x, y) of the page itself, the button held a moment. */
+			async tap(x, y) {
+				await to('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+				await sleep(100);
+				await to('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+			},
 			/** A left click on a point of the picture, the button held a moment. */
 			async click(x, y) {
 				await mouse('mouseMoved', x, y);

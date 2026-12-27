@@ -31,7 +31,6 @@ async function mission(page, map) {
 	await page.open(url);
 	await begin(page);
 	await skipMovies(page);
-	await page.sleep(12_000);
 	if (map) {
 		await page.click(506, 47); // "map": Precinct Assault
 		await page.sleep(1000);
@@ -59,13 +58,18 @@ async function stand(page, [x, y, z], back, yaw, away = false) {
 /** Lit things near (x, z). */
 const near = (r, [x, , z]) => r.lit.filter((l) => Math.abs(l.at[0] - x) < 16384 && Math.abs(l.at[2] - z) < 16384);
 
-/** Looks at the pixels around the robot (the middle of the picture, where what can be used stands:
- *  guns firing elsewhere do not count). `changed`: how many differ from picture `off` to the first
+// the parts of the picture (x, y, width, height) measured: the middle, where what can be used
+// stands (guns firing elsewhere do not count), and, at the beacon, only the block it stands on:
+// the beacon's own green cloud above it swells and fades whatever the highlight does
+const MIDDLE = [320, 280, 640, 540];
+const BLOCK = [320, 590, 640, 230];
+
+/** Looks at the pixels of `area`. `changed`: how many differ from picture `off` to the first
  *  of `on`. `green`: how many turned green against `off` in every picture of `on` (a flickering
  *  light drops out). `spread`: how much the green added to those, on average, differs between the
  *  pictures of `on` (0: the same; a light pulsing to half would give 0.5). `shows`: how much of
  *  the light and dark of the thing under them is left (1: all, 0: a flat fill that hides it). */
-function look(page, off, ...on) {
+function look(page, area, off, ...on) {
 	return page.evaluate(`(async (pictures) => {
 		const [o, ...shown] = await Promise.all(pictures.map(async (picture) => {
 			const img = new Image();
@@ -73,7 +77,7 @@ function look(page, off, ...on) {
 			await img.decode();
 			const g = new OffscreenCanvas(img.width, img.height).getContext('2d');
 			g.drawImage(img, 0, 0);
-			return g.getImageData(320, 280, 640, 540).data;
+			return g.getImageData(${area}).data;
 		}));
 		const differ = (p, q, i) => Math.abs(3 * (q[i] - p[i]) + 6 * (q[i + 1] - p[i + 1]) + (q[i + 2] - p[i + 2])) > 80;
 		const gain = (p, i) => p[i + 1] - o[i + 1] - (p[i] - o[i] + p[i + 2] - o[i + 2]) / 2;
@@ -98,7 +102,7 @@ function look(page, off, ...on) {
 
 /** `spot` lights a thing of kind `kind` (none: the floor) green in the picture, only while the
  *  robot faces it (`turning`: facing counts) and the setting is on. */
-async function lights(page, name, spot, kind, back, turning) {
+async function lights(page, name, spot, kind, back, turning, area = MIDDLE) {
 	const shot = async (what) => {
 		await page.evaluate('fcop.heal()');
 		const picture = await page.screenshot();
@@ -123,7 +127,7 @@ async function lights(page, name, spot, kind, back, turning) {
 	let first = await shot('off-1');
 	await page.sleep(400);
 	let off = await shot('off-2');
-	for (let k = 0; k < 20 && (await look(page, first, off)).changed > 2000; k++) {
+	for (let k = 0; k < 20 && (await look(page, MIDDLE, first, off)).changed > 2000; k++) {
 		first = off;
 		await page.sleep(400);
 		off = await shot('off-2');
@@ -131,14 +135,14 @@ async function lights(page, name, spot, kind, back, turning) {
 	await page.evaluate(`fcop.effect(${HIGHLIGHT}, 1)`);
 	await page.sleep(700);
 	// (how much changes, and turns green, by itself: between the two unlit pictures)
-	const still = await look(page, first, off);
+	const still = await look(page, area, first, off);
 	// (three moments, a third of a second or so apart: a pulsing light differs between them)
 	const on = [];
 	for (let k = 0; k < 3; k++) {
 		on.push(await shot(`on-${k + 1}`));
 		await page.sleep(400);
 	}
-	const { green, spread, shows } = await look(page, off, ...on);
+	const { green, spread, shows } = await look(page, area, off, ...on);
 	assert(near(await report(page), spot).length, `${name}: the robot is still there: ${JSON.stringify(await report(page))}`);
 	console.log(`${name}: ${green} pixels green, spread ${spread.toFixed(3)} (${still.green} turn green by themselves unlit), shows ${shows.toFixed(2)}`);
 	assert(green > 2 * still.green + 1500, `${name}: green with the setting on`);
@@ -162,7 +166,6 @@ try {
 	await page.open(url);
 	await begin(page);
 	await skipMovies(page);
-	await page.sleep(12_000);
 	await page.click(158, 244); // "Preferences"
 	await page.until('fcop.dialog()', 10_000);
 	assert(await page.evaluate(`fcop.has(101, ${HIGHLIGHT_BOX})`), 'the box is in Preferences');
@@ -191,12 +194,12 @@ try {
 	await mission(page, false);
 	const beacon = (await report(page)).things.find((t) => t.what === 'box' && t.note.startsWith('4/'));
 	assert(beacon, 'a one-time spot in the first mission');
-	await lights(page, 'beacon', beacon.at, 30, 0, false);
+	await lights(page, 'beacon', beacon.at, 30, 0, false, BLOCK);
 	assert.deepEqual(page.errors, [], 'no errors');
 
 	// the same spot with nothing at it: the floor under it
 	await page.evaluate('fcop.bareSpots(true)');
-	await lights(page, 'floor', beacon.at, null, 0, false);
+	await lights(page, 'floor', beacon.at, null, 0, false, BLOCK);
 	assert.deepEqual(page.errors, [], 'no errors');
 	console.log('highlight: ok');
 } finally {
