@@ -51,7 +51,7 @@ async function play() {
 	// (only now: these need what was just checked)
 	const [glue, { drive }, files, page, { createCanvasShell }, { shellOptions, followGame }] = await Promise.all([import('./fcop.js'), import('./sched.js'), import('./files.js'), import('./page.js'), import('./shell/canvas-shell.js'), import('./shell-config.js')]);
 	const { createSizer } = await import('./sizer.js');
-	const ex = await glue.default();
+	const ex = await glue.default({ module_or_path: files.program(new URL('fcop_bg.wasm', import.meta.url).href) });
 	const list = await fetch(MANIFEST, { cache: 'no-store' });
 	if (!list.ok) throw new Error(`${MANIFEST}: HTTP ${list.status}`);
 	const entries = await list.json();
