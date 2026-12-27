@@ -52,7 +52,10 @@ FCOP_DATA=<the published game data> node wasm/test/published.mjs
 ```
 
 `publish.mjs` writes the site into `docs/`, which GitHub Pages serves: the page, the game's program, the list of
-the data files and `404.html`. The game data is not in it: the page fetches it from `--data-root` on the same
+the data files and `404.html`. Every script, the `.wasm` and the shell go into a folder named for what is in it
+(`docs/v-<hash>/`), so that a deploy never hands out an old script with a new program (the site's CDN keeps
+`.js` files for ten minutes); the folder of the publish before stays, for pages that still point at it
+(`node wasm/test/publishing.mjs` checks this with a made-up site). The game data is not in it: the page fetches it from `--data-root` on the same
 host. (In Git Bash put `MSYS_NO_PATHCONV=1` before the command, or the path is turned into a Windows one.) The
 list carries each file's size and time, so publish again when the data changes. The build renames the folders
 of the computer that builds in the paths Rust writes into the program, and a site that still names one is

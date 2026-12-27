@@ -915,8 +915,9 @@ Open:
       `wasm/web/shell-config.js`): the bar and panel, volume, Scale, aspect, screen effects, Saved Data, and the
       game's volumes, frame rate and keys, one value with its Preferences (`platform::shell`, applied at the
       game's message pumps). `wasm/test/shell.mjs`.
-- [x] Publishing: `wasm/publish.mjs` writes the built site into `docs/` (checked by
-      `wasm/test/published.mjs`). The page fetches the game data from its own path on the same host, so
+- [x] Publishing: `wasm/publish.mjs` writes the built site into `docs/`, the program in a folder named for
+      its contents so that a deploy never mixes old and new files (checked by `wasm/test/publishing.mjs`
+      and `published.mjs`). The page fetches the game data from its own path on the same host, so
       the data has to be published there too.
 - [ ] Later: menu music, gamepads, comparing real play.
 - Known: an x87 add or multiply of two NaNs may keep the other NaN's payload than the machine code.

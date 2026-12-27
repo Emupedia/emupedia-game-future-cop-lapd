@@ -1,6 +1,7 @@
 // The published site in docs/, served as GitHub Pages serves it (the game at its path, the data
 // at its own, both on one host): its list matches the data, the game starts, plays its intro,
-// and a mission loads; a wrong address below the site still opens the game.
+// and a mission loads; every script and the program come from the one folder of this publish; a
+// wrong address below the site still opens the game.
 //   node wasm/publish.mjs ...   then   FCOP_DATA=<the published data folder> node wasm/test/published.mjs
 // CHROME names the browser. SHOTS=<folder> also saves a picture of the mission.
 import assert from 'node:assert/strict';
@@ -20,7 +21,8 @@ if (!data) {
 }
 const docs = fileURLToPath(new URL('../../docs', import.meta.url));
 const text = (path) => readFile(join(docs, path), 'utf8');
-const settings = await text('data-root.js');
+const { build } = JSON.parse(await text('version.json'));
+const settings = await text(`${build}/data-root.js`);
 const dataRoot = /DATA_ROOT = '([^']+)'/.exec(settings)[1];
 const listPath = /MANIFEST = '([^']+)'/.exec(settings)[1];
 assert(dataRoot.startsWith('/') && dataRoot.endsWith('/'), 'the data has its own path on the host');
@@ -29,7 +31,7 @@ assert(dataRoot.startsWith('/') && dataRoot.endsWith('/'), 'the data has its own
 const listed = JSON.parse(await text(listPath));
 const there = await manifest(resolve(data));
 assert.deepEqual(listed.map(([p, size]) => `${p} ${size}`).sort(), there.map(([p, size]) => `${p} ${size}`).sort(), 'the list is the data folder’s');
-assert(!/depth_buffer|set_effect/.test(await text('fcop.js')), 'no test hooks in the published build');
+assert(!/depth_buffer|set_effect/.test(await text(`${build}/fcop.js`)), 'no test hooks in the published build');
 for (const file of ['.nojekyll', '404.html', 'logo.png', 'favicon.ico']) await stat(join(docs, file));
 const root = fileURLToPath(new URL('../..', import.meta.url));
 for (const entry of await readdir(docs, { recursive: true, withFileTypes: true })) {
@@ -40,6 +42,7 @@ const SITE = '/emupedia-game/';
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.wasm': 'application/wasm', '.json': 'application/json', '.mp4': 'video/mp4', '.png': 'image/png', '.ico': 'image/x-icon', '.svg': 'image/svg+xml' };
 const missing = [];
 const served = [];
+const program = new Set(); // the scripts, styles and .wasm the page asked for
 const server = createServer(async (request, response) => {
 	const path = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
 	const [root, rest] = path.startsWith(dataRoot) ? [resolve(data), path.slice(dataRoot.length)] : path.startsWith(SITE) ? [docs, path.slice(SITE.length) || 'index.html'] : [undefined, ''];
@@ -52,6 +55,7 @@ const server = createServer(async (request, response) => {
 		return response.writeHead(404).end();
 	}
 	served.push(path);
+	if (path.startsWith(SITE) && /\.(js|wasm|css)$/.test(path)) program.add(path.slice(SITE.length));
 	response.writeHead(200, { 'Content-Type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream', 'Content-Length': found.size });
 	if (request.method === 'HEAD') return response.end();
 	createReadStream(file).pipe(response);
@@ -86,6 +90,8 @@ try {
 	if (process.env.SHOTS) await writeFile(join(process.env.SHOTS, 'published.png'), Buffer.from(await page.screenshot(), 'base64'));
 	assert.deepEqual(page.errors, [], 'no errors');
 	assert.deepEqual(missing, [], 'nothing asked for that is not there');
+	for (const file of ['main.js', 'fcop.js', 'fcop_bg.wasm', 'shell/style.css']) assert(program.has(`${build}/${file}`), `${file} is loaded`);
+	assert.deepEqual([...program].filter((path) => !path.startsWith(`${build}/`)), [], 'every script and the program come from this publish’s folder');
 
 	// a wrong address below the site opens the game
 	const other = await browser.page();
