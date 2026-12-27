@@ -16,12 +16,13 @@ const put = (path, text) => {
 	writeFileSync(join(temp, path), text);
 };
 try {
-	put('site/index.html', '<!doctype html>\n<head>\n\t<meta charset="utf-8">\n\t<link rel="icon" href="favicon.ico">\n\t<link rel="stylesheet" href="shell/style.css">\n</head>\n<script type="module" src="main.js"></script>\n');
+	put('site/index.html', '<!doctype html>\n<head>\n\t<meta charset="utf-8">\n\t<link rel="icon" href="favicon.ico">\n\t<link rel="stylesheet" href="shell/style.css">\n\t<link rel="stylesheet" href="art.css">\n</head>\n<script type="module" src="main.js"></script>\n');
 	put('site/main.js', "import './fcop.js';\n");
 	put('site/fcop.js', '// glue\n');
 	put('site/fcop_bg.wasm', 'program one');
 	put('site/fcop.d.ts', 'types');
 	put('site/shell/style.css', 'body {}');
+	put('site/art.css', 'p {}');
 	put('site/shell/bar.js', '// bar\n');
 	put('site/favicon.ico', 'icon');
 	put('data/FCopLAPD/missions/M2C', 'mission');
@@ -40,6 +41,7 @@ try {
 	assert.deepEqual(top().filter((name) => /\.(js|wasm|ts)$/.test(name) || name === 'shell'), [], 'no program file at a fixed address');
 	assert(docs('index.html').includes(`src="${first}/main.js"`), 'the page loads the program from its folder');
 	assert(docs('index.html').includes(`href="${first}/shell/style.css"`), 'and the shell’s style');
+	assert(docs('index.html').includes(`href="${first}/art.css"`), 'a style sheet of the page’s own too');
 	assert(docs('index.html').includes('href="favicon.ico"'), 'the page’s own files stay');
 	assert(docs('404.html').includes('version.json'), '404.html looks for a file only the root has');
 	assert(docs(`${first}/data-root.js`).includes("DATA_ROOT = '/data-of-it/'"));

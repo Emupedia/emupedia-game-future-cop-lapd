@@ -70,7 +70,7 @@ try {
 	await page.open(url);
 	const ready = `document.getElementById('status')?.textContent === 'Click to play'`;
 	await page.until(ready, 120_000);
-	assert(await page.evaluate(`document.getElementById('landing').classList.contains('art')`), 'the landing page wears the menu’s art');
+	assert.match(await page.evaluate(`getComputedStyle(document.getElementById('status')).borderImageSource`), /^url\("data:image\/png/, 'the landing page wears the menu’s art');
 	await page.click(320, 240);
 	// the intro movie plays, from the H.264 copy
 	await page.until(`(document.querySelector('video#movie')?.currentTime ?? 0) > 0.5`, 90_000);
@@ -80,7 +80,8 @@ try {
 		quiet = playing ? 0 : quiet + 1;
 		if (playing) await page.key('Space', 32, ' ');
 	}
-	await page.sleep(12_000);
+	for (let k = 0; (await page.screenshot()).length <= 50_000; k++, await page.sleep(500)) assert(k < 180, 'the menu is painted');
+	await page.sleep(1000);
 	await page.click(484, 303); // START
 	for (let k = 0; !served.some((p) => /missions\/M2C$/i.test(p)); k++) {
 		assert(k < 90, 'the first mission is loaded');

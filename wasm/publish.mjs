@@ -4,7 +4,7 @@
 // The data is not part of the site: the page fetches it from --data-root on the same host, and
 // the list of its files is written into the site. The site holds the game's program (built in
 // by build.mjs), as the design decided.
-// The program (every script, the .wasm, the shell) goes into a folder named for what is in it,
+// The program (every script and style sheet, the .wasm, the shell) goes into a folder named for what is in it,
 // docs/v-<hash>/: the site's CDN keeps .js files ten minutes and not .wasm, so at fixed addresses
 // a visitor right after a deploy could get an old script with the new program, which does not
 // start. The folder of the publish before stays, for the pages that still point at it.
@@ -52,7 +52,7 @@ const files = await manifest(resolve(data));
 if (!files.some(([path]) => /^fcoplapd\/missions\//i.test(path))) fail(`${data} holds no FCopLAPD/missions`);
 
 built.set('data-root.js', Buffer.from(`// Where the published game's data is, and the list of its files (wasm/publish.mjs).\nexport const DATA_ROOT = '${dataRoot}';\nexport const MANIFEST = 'manifest.json';\n`));
-const isProgram = (path) => path.startsWith('shell/') || /\.(js|wasm)$/.test(path);
+const isProgram = (path) => path.startsWith('shell/') || /\.(js|wasm|css)$/.test(path);
 const hash = createHash('sha256');
 for (const path of [...built.keys()].filter(isProgram).sort()) hash.update(`${path}\0${built.get(path).length}\0`).update(built.get(path));
 const build = `v-${hash.digest('hex').slice(0, 12)}`;

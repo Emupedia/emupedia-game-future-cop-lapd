@@ -9,14 +9,17 @@ mock-up (2026-12-27).
 
 ## Landing page
 
-The browser's page before the game takes the same pieces (`wasm/web/landing-art.js`): the plate for
-its panels, the handles at its sides, the button for "Click to play" (gold under the mouse), dark
-inset fields. Its title, subtitle and badge stay. Without the art it keeps its old look.
+The browser's page before the game takes the same pieces: the plate for its panels, the handles at
+its sides, the button for "Click to play" (gold under the mouse), dark inset fields. Its title,
+subtitle and badge stay. Its pieces are cut once by `wasm/tools/landing-art.mjs` and kept in
+`wasm/web/landing-art.css`, so the page has them before it first paints (cutting them as the page
+loaded showed the old look first; the user chose to keep these small pieces in the project).
 
 ## Art
 
-The pieces are cut at run time from the player's own `febmp.bin` (the menu art: a count, then BMP
-files one after another, 16 bits a pixel). Nothing of it goes into the project or the built site.
+The dialogs' pieces are cut at run time from the player's own `febmp.bin` (the menu art: a count,
+then BMP files one after another, 16 bits a pixel), and only the landing page's (above) are in the
+project.
 
 | Piece | Picture (index, size) |
 |---|---|
