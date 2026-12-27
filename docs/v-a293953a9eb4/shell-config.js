@@ -96,8 +96,16 @@ const ABOUT = `<section class="about-block" data-about="game">
 </section>`;
 
 // How to play, besides what the shell draws from the bindings
+// how far the mouse turns the robot: the bar's row in Controls, Mouse controls, as Preferences'
+// "Mouse Turning" has it
+const mouseRows = (glue) => (d) => {
+	const s = gameState(glue);
+	if (!s) return;
+	d.push({ kind: 'range', label: 'Mouse turning', min: 0, max: 300, step: 25, get: () => gameState(glue)?.mouseTurn ?? s.mouseTurn, set: (value) => glue.shell_mouse_turn(value), fmt: (v) => (Number(v) ? `${v}%` : 'Off'), help: "How far a mission turns you as the captured mouse moves to the side; Off leaves turning to the keys. The game's Preferences has it too (Mouse Turning)." });
+};
+
 const howToMore = (kit) =>
-	`<section class="how-sec"><h3>The game</h3><ul class="how-keys">${kit.row(kit.capCode('Escape', 'Esc'), 'The pause menu in a mission')}${kit.row(kit.capCode('Space', 'Space'), 'Skips a movie; so does a click')}</ul><p class="how-note">The menus are used with the mouse.</p></section>`;
+	`<section class="how-sec"><h3>The game</h3><ul class="how-keys">${kit.row(kit.capCode('Escape', 'Esc'), 'The pause menu in a mission')}${kit.row(kit.capCode('Space', 'Space'), 'Skips a movie; so does a click')}</ul><p class="how-note">The menus are used with the mouse. In a mission a click captures it: moving it turns you, and its buttons can be given to actions (the game's Keyboard screen).</p></section>`;
 
 /** The options createCanvasShell takes. `canvas`: the game's; `glue`: the runtime; `sizer`:
  * the canvas's size (sizer.js); `files`: the kept files (files.js); `refresh()`: draws the
@@ -121,7 +129,7 @@ export function shellOptions({ canvas, glue, sizer, files, refresh }) {
 		volumes: volumes(glue),
 		volumesWatch: 500, // (the game's Audio screen moves them too)
 		aspect: true,
-		capture: false, // (the game does not turn with the mouse)
+		capture: true, // (Capture mouse: the page keeps its own pointer while the browser holds the mouse, mouse.js)
 		frames: () => glue.frames(),
 		stage: { label: 'Future Cop', about: ABOUT },
 		bar: {
@@ -130,8 +138,9 @@ export function shellOptions({ canvas, glue, sizer, files, refresh }) {
 			data: createSavedData(files),
 			menu: {
 				howTo: { more: howToMore },
+				mouse: { rows: mouseRows(glue) },
 				// (icons the shell has, for the rows the game adds: the About row's is the Game section's too)
-				icons: { Music: 'note', 'Sound FX': 'sparkles', Movies: 'video', 'About Future Cop': 'shield' },
+				icons: { Music: 'note', 'Sound FX': 'sparkles', Movies: 'video', 'Mouse turning': 'capture', 'About Future Cop': 'shield' },
 				// the Game section: Saved Data, which says how many games are saved and opens them,
 				// with Export data, Import data and Forget data
 				game: {

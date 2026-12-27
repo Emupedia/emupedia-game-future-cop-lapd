@@ -1,20 +1,20 @@
 /* @ts-self-types="./fcop.d.ts" */
-import * as import1 from "./files.js"
+import * as import1 from "./sched.js"
 import * as import2 from "./sched.js"
-import * as import3 from "./files.js"
-import * as import4 from "./files.js"
+import * as import3 from "./page.js"
+import * as import4 from "./page.js"
 import * as import5 from "./page.js"
 import * as import6 from "./page.js"
 import * as import7 from "./page.js"
 import * as import8 from "./page.js"
 import * as import9 from "./page.js"
-import * as import10 from "./page.js"
+import * as import10 from "./sched.js"
 import * as import11 from "./page.js"
 import * as import12 from "./page.js"
-import * as import13 from "./sched.js"
-import * as import14 from "./sched.js"
-import * as import15 from "./page.js"
-import * as import16 from "./page.js"
+import * as import13 from "./files.js"
+import * as import14 from "./page.js"
+import * as import15 from "./files.js"
+import * as import16 from "./files.js"
 
 
 /**
@@ -91,6 +91,13 @@ export function input_key(code, down, repeat) {
     const ptr0 = passStringToWasm0(code, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len0 = WASM_VECTOR_LEN;
     wasm.input_key(ptr0, len0, down, repeat);
+}
+
+/**
+ * @param {number} counts
+ */
+export function input_motion(counts) {
+    wasm.input_motion(counts);
 }
 
 /**
@@ -180,6 +187,14 @@ export function shell_bind(player, action, key) {
  */
 export function shell_frame_rate(rate) {
     wasm.shell_frame_rate(isLikeNone(rate) ? Number.MAX_SAFE_INTEGER : (rate) >>> 0);
+}
+
+/**
+ * How far the mouse turns the robot, percent; 0 off.
+ * @param {number} percent
+ */
+export function shell_mouse_turn(percent) {
+    wasm.shell_mouse_turn(percent);
 }
 
 /**
@@ -971,22 +986,22 @@ function __wbg_get_imports() {
     return {
         __proto__: null,
         "./fcop_bg.js": import0,
-        "./files.js": import1,
+        "./sched.js": import1,
         "./sched.js": import2,
-        "./files.js": import3,
-        "./files.js": import4,
+        "./page.js": import3,
+        "./page.js": import4,
         "./page.js": import5,
         "./page.js": import6,
         "./page.js": import7,
         "./page.js": import8,
         "./page.js": import9,
-        "./page.js": import10,
+        "./sched.js": import10,
         "./page.js": import11,
         "./page.js": import12,
-        "./sched.js": import13,
-        "./sched.js": import14,
-        "./page.js": import15,
-        "./page.js": import16,
+        "./files.js": import13,
+        "./page.js": import14,
+        "./files.js": import15,
+        "./files.js": import16,
     };
 }
 

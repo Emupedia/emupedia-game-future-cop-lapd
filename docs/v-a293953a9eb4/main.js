@@ -1,6 +1,7 @@
 // The page: says what a browser lacks, loads the runtime, runs the game as the scheduler's first
 // thread inside the Emupedia shell, and hands it the canvas, the input and the data files.
 import { MANIFEST } from './data-root.js';
+import { mouse } from './mouse.js';
 
 const status = document.getElementById('status');
 const canvas = document.getElementById('game');
@@ -73,51 +74,58 @@ async function play() {
 	page.useMemory(ex.memory);
 	page.whenShown(glue.frame_shown);
 	page.whenSound(glue.mix_audio);
-	page.whenExited(() => {
+	// Quit goes back to the landing page: the page is loaded anew (the game cannot be started again
+	// in the same one, and what it saves is kept already), without asking about leaving. A game that
+	// ended badly says so
+	page.whenExited((code) => {
 		scheduler.stop();
 		shell.stop();
-		shell.showEnd('Game ended', '');
+		if (code === 0) shell.core.reload();
+		else shell.showEnd(`Game ended (exit code ${code})`, '');
+	});
+	// a browser can take a page's graphics away (the computer slept, the graphics driver reset,
+	// too many pages drawing in 3D) and the game cannot make them again: it stops here and says
+	// so, before it draws on what is gone. Restart loads the page afresh; what was saved stays
+	let lost = false;
+	canvas.addEventListener('webglcontextlost', () => {
+		lost = true;
+		scheduler.stop();
+		shell.stop();
+		page.sound().setMuted(true);
+		shell.show();
+		say('');
+		shell.showEnd('Graphics lost', 'The browser took the graphics away from this page, as it can after sleep or a graphics driver reset. Restart to play on: saved games and settings are kept.');
 	});
 	// the screen's rate is the game's where the player chose none. It is measured before the game
 	// starts; a page out of sight shows no pictures, so then it comes when the page is seen
 	const measured = displayHz().then(glue.set_display_hz);
 	await Promise.race([measured, new Promise((done) => setTimeout(done, 1000))]);
 	// (for the checks: only test builds have these)
-	if (glue.smoke) window.fcop = { video: glue.video_shown, frames: glue.frames, dialog: glue.dialog_open, depth: glue.depth_buffer, passes: glue.passes, effect: glue.set_effect, highlights: glue.highlights, place: glue.place, bareSpots: glue.bare_spots, heal: glue.heal, audio: glue.audio_callbacks, peak: glue.audio_peak, blends: glue.animation_blends, level: page.volumeLevel, has: glue.dialog_has, render: glue.render_size, player: glue.player_position, shell };
+	if (glue.smoke) window.fcop = { video: glue.video_shown, frames: glue.frames, dialog: glue.dialog_open, depth: glue.depth_buffer, passes: glue.passes, effect: glue.set_effect, highlights: glue.highlights, place: glue.place, bareSpots: glue.bare_spots, heal: glue.heal, audio: glue.audio_callbacks, peak: glue.audio_peak, blends: glue.animation_blends, level: page.volumeLevel, has: glue.dialog_has, render: glue.render_size, player: glue.player_position, heading: glue.player_heading, shell };
 	if (glue.smoke) window.fcop.settings = { state: glue.shell_state, volume: glue.shell_volume, frameRate: glue.shell_frame_rate, bind: glue.shell_bind, reset: glue.shell_reset_keys, vk: glue.shell_vk };
 	// the game opens with its movies, and the browser lets them be heard only after a click or
 	// a key: it starts then. (Listening for the game's input only after that keeps the click
 	// from skipping the first movie)
+	if (lost) return;
 	say('Click to play', 'ready');
 	await pressed();
+	if (lost) return;
 	shell.show();
 	shell.start();
-	events(glue, scheduler, sizer);
+	events(glue, scheduler, sizer, page.gameCursor);
 	followGame(shell, glue);
 	say('');
 	await scheduler.run('start');
 }
 
 /** The canvas's size, the mouse, the keys, the focus and whether the page is in sight. */
-function events(game, scheduler, sizer) {
+function events(game, scheduler, sizer, cursor) {
 	new ResizeObserver(sizer.refresh).observe(canvas);
 	// (a move to a screen of another scale changes the pixels, not the size)
 	window.addEventListener('resize', sizer.refresh);
 	sizer.refresh();
 
-	const at = (event) => {
-		const box = canvas.getBoundingClientRect();
-		return [Math.round((event.clientX - box.left) * (canvas.width / box.width)), Math.round((event.clientY - box.top) * (canvas.height / box.height))];
-	};
-	// the DOM's buttons (left, middle, right, back, forward) as the game's (left, right, middle, ...)
-	const BUTTONS = [0, 2, 1, 3, 4];
-	canvas.addEventListener('mousemove', (event) => game.input_move(...at(event)));
-	canvas.addEventListener('mousedown', (event) => {
-		event.preventDefault();
-		game.input_move(...at(event));
-		game.input_button(BUTTONS[event.button] ?? 0, true);
-	});
-	window.addEventListener('mouseup', (event) => game.input_button(BUTTONS[event.button] ?? 0, false));
+	mouse(canvas, game, cursor);
 	canvas.addEventListener('contextmenu', (event) => event.preventDefault());
 	canvas.addEventListener(
 		'wheel',
