@@ -111,6 +111,36 @@ await files.load('FCopLAPD/Missions/M2C', 5, 1);
 await files.load('FCopLAPD/Missions/M2C', 5, 2);
 assert.deepEqual(fetched, ['FCopLAPD/Missions/M2C', 'FCopLAPD/Missions/M2C'], 'a later change is fetched again');
 
+// the program: kept by its build's address and not asked for again, the last build's let go
+const held = new Map();
+const shelf = {
+	open: async () => ({
+		match: async (address) => (held.has(address) ? new Response(held.get(address)) : undefined),
+		put: async (address, response) => {
+			held.set(address, await response.arrayBuffer());
+		},
+		keys: async () => [...held.keys()].map((url) => ({ url })),
+		delete: async (request) => held.delete(request.url),
+	}),
+};
+const asked = [];
+const from = async (address) => {
+	asked.push(address);
+	return new Response(`program at ${address}`);
+};
+const program = async (address, store = shelf) => {
+	const response = await files.program(address, { store, from });
+	await files.programKept;
+	return response.text();
+};
+const [one, two] = ['https://here/v-1/fcop_bg.wasm', 'https://here/v-2/fcop_bg.wasm'];
+assert.equal(await program(one), `program at ${one}`);
+assert.equal(await program(one), `program at ${one}`, 'the next visit');
+assert.deepEqual(asked, [one], 'asked for once');
+await program(two);
+assert.deepEqual([...held.keys()], [two], 'a new build takes the old one’s place');
+assert.equal(await program(two, undefined), `program at ${two}`, 'a browser that keeps nothing');
+
 clearTimeout(limit);
 scheduler.close();
 console.log('files: ok');

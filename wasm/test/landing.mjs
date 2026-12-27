@@ -1,6 +1,6 @@
 // The page before the game in the main menu's look: the menu's plate, silver handles and pill
 // button (landing-art.css), there from the start (no change once the game has loaded), and
-// "Click to play" turning gold under the mouse.
+// "Click to play" turning gold under the mouse. And the program kept for the next visit.
 //   node wasm/test/landing.mjs     (after: node wasm/build.mjs, with or without --test)
 // FCOP_DATA names your game data (a folder holding FCopLAPD and Video); CHROME the browser.
 // SHOTS=<folder> also saves the pictures.
@@ -20,7 +20,8 @@ const server = spawn(process.execPath, [fileURLToPath(new URL('../tools/serve.mj
 const url = await new Promise((resolve) => server.stdout.once('data', (line) => resolve(String(line).trim())));
 const browser = await launch();
 try {
-	const page = await browser.page();
+	// (what the page asks the server for is noted)
+	const page = await browser.page({ before: 'window.__fetched = []; const plain = window.fetch; window.fetch = (u, ...a) => { __fetched.push(String(u)); return plain(u, ...a); };' });
 	await page.resize(1280, 960);
 	await page.open(url);
 	// (at the first picture the browser draws of it, before the game has loaded: before that the
@@ -47,6 +48,11 @@ try {
 	await page.sleep(500);
 	await shot('hover');
 	assert.notEqual(await style('#status', 'borderImageSource'), before, 'gold under the mouse');
+	// a later visit has the program from the browser's own keeping, not from the server
+	await page.until(`caches.open('fcop-program-v1').then((c) => c.keys()).then((kept) => kept.length === 1)`, 30_000);
+	await page.open(url);
+	await page.until(`document.getElementById('status')?.textContent === 'Click to play'`, 120_000);
+	assert.deepEqual(await page.evaluate(`__fetched.filter((u) => u.endsWith('.wasm'))`), [], 'the program is not asked for again');
 	assert.deepEqual(page.errors, [], 'no errors');
 	console.log('landing: ok');
 } finally {

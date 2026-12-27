@@ -1,6 +1,7 @@
 // The page's side of the runtime's files (src/host/web/fs.rs): a data file is fetched when the
 // game first reads it, and kept in the browser's cache under its size and time of change. What
-// the game writes (saves, settings) is kept in the browser's storage, for the next visit.
+// the game writes (saves, settings) is kept in the browser's storage, for the next visit. The
+// program itself is kept as the data files are.
 import { DATA_ROOT } from './data-root.js';
 
 let memory;
@@ -44,6 +45,31 @@ export async function load(path, size, stamp = changed.get(path) ?? 0) {
 	// (a full or refused cache only means fetching again next time)
 	await kept?.put(key, new Response(bytes)).catch((error) => console.warn(error));
 	return bytes;
+}
+
+const PROGRAM = 'fcop-program-v1';
+/** The program just fetched being kept, and any before it let go. */
+export let programKept = Promise.resolve();
+
+/** The program at `address` (a build's own folder: what is there never changes): from the
+ *  browser's keeping, else fetched and kept in place of any earlier build's. The ordinary web
+ *  cache is not enough: the site lets it keep a file ten minutes. */
+export async function program(address, { store = globalThis.caches, from = fetch } = {}) {
+	// (a browser that keeps nothing for this page refuses the opening)
+	const shelf = await store?.open(PROGRAM).catch(() => undefined);
+	const hit = await shelf?.match(address);
+	if (hit) return hit;
+	const response = await from(address);
+	// (kept while the caller compiles it as it arrives)
+	if (shelf && response.ok) {
+		programKept = shelf
+			.put(address, response.clone())
+			.then(async () => {
+				for (const old of await shelf.keys()) if (old.url !== address) await shelf.delete(old);
+			})
+			.catch((error) => console.warn(error));
+	}
+	return response;
 }
 
 // (a browser that keeps nothing for this page refuses even the look)

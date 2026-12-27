@@ -69,6 +69,10 @@ list carries each file's size and time, so publish again when the data changes. 
 of the computer that builds in the paths Rust writes into the program, and a site that still names one is
 refused.
 
+The page keeps the program in the browser's cache storage (`fcop-program-v1`) under its build's folder, as it
+keeps the data files: the site lets a browser keep a file ten minutes only, and the program is 7 MB to fetch.
+A new build takes the old one's place (`wasm/test/files.mjs`, `landing.mjs`).
+
 GitHub Pages is deployed by `.github/workflows/pages.yml` (the repository's Pages source is "GitHub
 Actions"), only when a push to `wasm-port` changes `docs/`: other pushes leave the site's files as
 browsers have them. A push that changes only the workflow does not deploy (run it by hand), and a
