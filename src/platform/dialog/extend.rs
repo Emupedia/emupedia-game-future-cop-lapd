@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use super::template::{Class, Item, Template};
 use super::{Dialog, FIRST_OURS, Kind};
 use crate::platform::{advapi32, mem};
-use crate::{platform::guest_call, rt::Cpu};
+use crate::{platform::guest_call, rt::Cpu, rt::ESP};
 
 /// The Preferences dialog and the game's procedure for it.
 pub(super) const PREFERENCES: u32 = 101;
@@ -424,9 +424,59 @@ const PAGE_BYTES: u32 = 14 << 17;
 /// The game's malloc.
 const MALLOC: Us = Us(0x477c80);
 
+/// Of the loaders, the one (0x4483d0, in `PAGE_LOADERS`) that keeps its data for one renderer
+/// only: its two pages of effects (the gun's flashes...) stay indexed for the software renderer
+/// and become 16-bit for the 3D one, and their colour tables are in the screen's format or 1555.
+const EFFECT_LOADER: usize = 1;
+/// Its two pages' addresses, its effects' count and their tables: per effect 4 bytes and 64
+/// levels of 256 colours.
+const EFFECT_PAGES: Us = Us(0x50e2d8);
+const EFFECT_COUNT: Us = Us(0x4a2c00);
+const EFFECT_TABLES: Us = Us(0x4a2c04);
+const EFFECT_TABLE: u32 = 4 + 64 * 512;
+/// A byte: the screen's colours are 565, not 555.
+const SCREEN_565: Us = Us(0x511ee0);
+
+/// Where the two indexed pages are in the loader's data: behind the effects' descriptors and
+/// palettes.
+fn effect_pages(data: u32) -> u32 {
+    let m = mem();
+    let count = (m.rd32(data + 8) as i32).max(0) as u32;
+    let palettes = (0..count).fold(data + 12, |at, _| at + u32::from(m.rd8(at + 2)) * 8 + 4);
+    palettes + count * 0x204 + 0x10
+}
+
+/// A 1555 colour as a 565 screen's table has it: the top bit in green's lowest.
+fn to_565(colour: u16) -> u16 {
+    (colour & 0x7fe0) << 1 | (colour >> 10) & 0x20 | colour & 0x1f
+}
+
+/// The loader's data as it makes it for the software renderer, after it made the 3D one's: the
+/// 3D renderer has its textures by then and reads neither.
+fn for_software(indexed: &[u8]) {
+    let m = mem();
+    let pages = m.rd32(EFFECT_PAGES.at());
+    if pages == 0 {
+        return;
+    }
+    m.slice(pages, indexed.len()).copy_from_slice(indexed);
+    m.wr32(EFFECT_PAGES.at() + 4, pages + 0x10000);
+    if m.rd8(SCREEN_565.at()) == 0 {
+        return;
+    }
+    for effect in 0..m.rd32(EFFECT_COUNT.at()) {
+        let table = m.rd32(EFFECT_TABLES.at()) + effect * EFFECT_TABLE + 4;
+        for at in (table..table + EFFECT_TABLE - 4).step_by(2) {
+            m.wr16(at, to_565(m.rd16(at)));
+        }
+    }
+}
+
 /// `PAGE_LOADERS[K]` run as with the 3D renderer on, so that either renderer can take over.
 pub fn load_pages<const K: usize>(c: &mut Cpu) {
     let m = mem();
+    // (its argument is where its data's address is; the pages are kept before it frees the data)
+    let indexed = (K == EFFECT_LOADER).then(|| m.slice(effect_pages(m.rd32(m.rd32(c.r[ESP] + 4))), 0x20000).to_vec());
     if m.rd32(PAGE_BUFFER.at()) == 0 {
         let registers = c.r;
         let buffer = guest_call(c, MALLOC.at(), &[PAGE_BYTES]);
@@ -438,9 +488,13 @@ pub fn load_pages<const K: usize>(c: &mut Cpu) {
         m.wr32(RENDERER_IN_USE.at(), 1);
         m.wr8(GLIDE_ON.at(), 1);
     }
+    let three = m.rd32(RENDERER_IN_USE.at()) != 0;
     crate::rt::call_original(c, PAGE_LOADERS[K].at());
     m.wr32(RENDERER_IN_USE.at(), renderer);
     m.wr8(GLIDE_ON.at(), glide);
+    if let Some(indexed) = indexed.filter(|_| three) {
+        for_software(&indexed);
+    }
 }
 
 fn renderer() -> String {
@@ -1299,6 +1353,16 @@ pub fn ok(d: &mut Dialog) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_555_colour_keeps_its_bits_in_565() {
+        use super::to_565;
+        assert_eq!(to_565(0xffff), 0xffff);
+        assert_eq!(to_565(0x7c00), 0xf800); // red
+        assert_eq!(to_565(0x03e0), 0x07c0); // green
+        assert_eq!(to_565(0x001f), 0x001f); // blue
+        assert_eq!(to_565(0x8000), 0x0020); // the top bit
+    }
+
     use super::*;
 
     #[test]

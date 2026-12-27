@@ -962,6 +962,10 @@ Open:
 - [x] The pause menu's "Abort Game" reads "Quit Mission", 2026-12-27.
 - [x] The renderer picked on the bar takes over while a mission is played, both ways
       (`platform/shell.rs`, `wasm/test/renderer.mjs`), 2026-12-27.
+- [x] In the software renderer the gun's flashes and explosions were static, from the day the
+      pages load with the 3D renderer on: one loader (0x4483d0) keeps one renderer's version
+      only, and the software one's is put back after it (`extend::for_software`, the flashes
+      checked in `renderer.mjs`), 2026-12-27.
 - [x] Going to the software renderer from a paused or a played mission showed a black picture
       first (its screen is blank until it draws): the held one stays until then (`Gl::frame`),
       2026-12-27.

@@ -28,7 +28,7 @@
 0x42fe20  static_objects_draw     (row, column, entries) the static objects of the view's 5x5 window of grid [0x4a13fc] (row bytes [0x4a3b00 + 2 * view], entries 0x50dc80 + 0x1f4 * view: +0 mask of the cell's 4x4 parts seen, against object +0x4e); animates them, marks cells +4 with the game time, model_draw each
 0x435a10  load_page_13            (hooked: extend.rs) a small page, with the 3D renderer also into the buffer
 0x437310  ?                       (a, b, view data) called by render_world between terrain and static objects
-0x4483d0  load_pages_11_12        (hooked: extend.rs) two made pages, likewise ("?")
+0x4483d0  load_pages_11_12        (hooked: extend.rs) the effects' two pages and colour tables: indexed and in the screen's format for the software renderer, 16-bit and 1555 for the 3D one
 0x451160  load_texture_page       (hooked: extend.rs) a mission's page: software data and shade tables, with the 3D renderer also texture_page_3d
 0x452880  render_visibility       (0, player, &view) what is visible
 0x452a20  static_window_visible?  (row, column, entries, ...) the 5x5 window's masks of parts seen (via 0x452de0 / terrain_cell_visible)
@@ -43,6 +43,8 @@
 0x4393e0  glide_walker            display list to Glide triangles (hooked: walker.rs)
 0x4393d0  glide_swap              grBufferSwap(1)
 0x456270  thrash_walker           display list to THRASH (D3D) primitives; colours doubled and clamped at 255 as in glide_walker
+0x4a2c00  effect_count            of effect_tables
+0x4a2c04  effect_tables           per effect 4 bytes, then 64 levels of 256 colours (0x4483d0)
 0x50dc20  textures                pointers by record +7 (page); +0x30 the base its shade-table pointers (record +0x10) count from (light.rs)
 0x42dd90  objects_draw            effects (effects_draw), lists at 0x4a1380 / 0x4a1378, animated objects
 0x4532f0  actors_draw             sends message 3 (draw) to every actor of the view's visible list (count [0x4a3ac0 + 4 * view], list [0x4a31a0 + 4 * view]); hooked: shadows.rs ring
@@ -129,6 +131,7 @@
 0x405980  net_init                CoInitialize, events (receive, quit), the receive thread
 0x405a90  net_send                (guaranteed?, 0, data, size) Send(from our player, to all players)
 0x405ae0  net_poll                (&net, buf) Receive(DPRECEIVE_ALL): system messages to net_system_message, the first game message into buf
+0x50e2d8  effect_pages            two addresses: the effects' two 256x256 pages (0x4483d0)
 0x511fbc  textures_3d             the 3D renderer's copy of the 14 pages, or 0
 0x512040  net                     DirectPlay object, +4 receive event, +8 our player id, +0xc nonzero on the host
 0x415f30  file_reader_thread      async file reader (one-slot mailbox with file_read_done)

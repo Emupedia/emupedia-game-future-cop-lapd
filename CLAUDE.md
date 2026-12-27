@@ -848,7 +848,10 @@ by `wasm/tools/landing-art.mjs`.) `game_files/` is git-ignored.
   it loads) with the 3D renderer on: the loaders 0x451160, 0x4483d0, 0x435a10 are hooked
   (`extend::load_pages`) to always do both, else a mission begun in software and switched in a
   pause showed nothing textured (checked both ways mid-mission, from a software start,
-  `renderer.mjs`). With the software renderer Preferences put
+  `renderer.mjs`). 0x4483d0 keeps its two effect pages ([0x50e2d8]) and colour tables
+  ([0x4a2c04]) for one renderer only (indexed and 565, or 16-bit and 1555): after it ran as with
+  the 3D one, the software renderer's are put back (`extend::for_software`; static in gun
+  flashes and explosions before). With the software renderer Preferences put
   the game's own display controls in the right column (`software_layout`). `extend.rs` is
   where our own
   settings go: change a template before it is built (`adjust`), fill our controls after the

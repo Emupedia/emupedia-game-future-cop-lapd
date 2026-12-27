@@ -122,6 +122,40 @@ try {
 		assert(after.mean > 0.75 * playing.mean, `${name}: and as bright as before after it (${after.mean.toFixed(0)} of ${playing.mean.toFixed(0)})`);
 	};
 
+	/** The gun's flashes beside the robot are glows, not static: the pictures while firing are
+	 *  little more speckled there (pixels unlike both neighbours) than those before. */
+	const cleanFire = async (name) => {
+		const speckles = async () =>
+			page.evaluate(`(async () => {
+				const img = new Image();
+				img.src = 'data:image/png;base64,${await page.screenshot()}';
+				await img.decode();
+				const g = new OffscreenCanvas(640, 480).getContext('2d', { willReadFrequently: true });
+				g.imageSmoothingEnabled = false;
+				g.drawImage(img, 0, 0, 640, 480);
+				const d = g.getImageData(180, 260, 280, 120).data;
+				let n = 0;
+				for (let y = 0; y < 120; y++) for (let x = 1; x < 279; x++) {
+					const i = 4 * (y * 280 + x);
+					const off = (j) => Math.abs(d[i] - d[j]) + Math.abs(d[i + 1] - d[j + 1]) + Math.abs(d[i + 2] - d[j + 2]);
+					if (off(i - 4) > 90 && off(i + 4) > 90) n++;
+				}
+				return n;
+			})()`);
+		const most = async (pictures) => {
+			let worst = 0;
+			for (let k = 0; k < pictures; k++, await page.sleep(130)) worst = Math.max(worst, await speckles());
+			return worst;
+		};
+		const idle = await most(4);
+		const firing = page.key('Space', 32, ' ', 2500);
+		await page.sleep(200);
+		const fired = await most(6);
+		await shot(`firing-${name}`);
+		await firing;
+		assert(fired < 2 * idle, `${name}: the gun's flashes are not static (${fired} speckles beside it, ${idle} before)`);
+	};
+
 	/** Out of the mission by the pause menu's "Quit Mission", to the main menu. */
 	const abort = async () => {
 		await page.key('Escape', 27, 'Escape', 400); // (the software renderer draws ~11 a second)
@@ -142,6 +176,7 @@ try {
 	assert.match(await registry(), /Msaa = dword:00000000/, 'anti-aliasing is off where the player chose none');
 	await mission('software');
 	assert.equal(await depth(), false, 'drawn by the game’s software renderer at once');
+	await cleanFire('software');
 	await abort();
 	await fromTheMenu('webgl');
 	assert.match(await registry(), /Group = sz:3Dfx/, 'WebGL2 is kept as the game’s 3Dfx');
@@ -229,6 +264,14 @@ try {
 	await page.until(`atob(localStorage.getItem('fcop-file:FCopLAPD/registry.txt') ?? '').includes('Group = sz:3Dfx')`, 10_000);
 	await mission('webgl-from-the-bar');
 	assert.equal(await depth(), true, 'the bar chose the 3D renderer, in the menu');
+	await shot('before-firing-webgl');
+	const firing = page.key('Space', 32, ' ', 1500);
+	await page.sleep(500);
+	await shot('firing-webgl');
+	await firing;
+	// loaded for the 3D renderer, switched to the software one while playing
+	await inPlay('software-from-webgl', 'Software', false, ['ArrowUp', 38]);
+	await cleanFire('software-from-webgl');
 	assert.deepEqual(page.errors, [], 'no errors');
 	console.log('renderer: ok');
 } finally {
