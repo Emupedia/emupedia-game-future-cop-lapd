@@ -8,7 +8,7 @@
 
 **Tech Stack:** Rust 2024, cranelift-codegen 0.137 (with `pulley` as the 32-bit target of the optimize pass), wasm-encoder 0.264, wasmi 2.0 (tests), Node 24 (V8).
 
-**Spec:** `docs/superpowers/specs/2026-12-25-browser-port-design.md`
+**Spec:** `wasm/docs/superpowers/specs/2026-12-25-browser-port-design.md`
 
 ## Scope
 
@@ -352,7 +352,7 @@ How the writer works:
 
 **Files:**
 - Create: `tests/depth.rs` (`#[ignore]`), `wasm/tools/depth.mjs`
-- Modify: `docs/superpowers/specs/2026-12-25-browser-port-design.md` (risks 1 and 4)
+- Modify: `wasm/docs/superpowers/specs/2026-12-25-browser-port-design.md` (risks 1 and 4)
 
 **Interfaces:**
 - Consumes: `translate()`, Task 7's lines.
@@ -362,4 +362,4 @@ How the writer works:
 - [ ] **Step 2:** Write `wasm/tools/depth.mjs <dir>`: for each module finds by bisection the largest `n` that returns without `RangeError`, directly and through `WebAssembly.promising`.
 - [ ] **Step 3:** Run `cargo test --release --features translate --test depth -- --ignored` and `node --experimental-wasm-jspi wasm/tools/depth.mjs target/tmp`. Expected: a table of three rows, two depths each.
 - [ ] **Step 4:** Compare with the game's depth, weighting each function in the deepest chain by its locals. Write the result and the decision into the design. If the game does not fit with room to spare (twice), reusing locals in `emit.rs` is the first task of plan 2.
-- [ ] **Step 5:** Commit: `git add tests/depth.rs wasm/tools/depth.mjs docs/superpowers/specs && git commit -m "Translate: how deep V8 can nest the game's calls"`
+- [ ] **Step 5:** Commit: `git add tests/depth.rs wasm/tools/depth.mjs wasm/docs/superpowers/specs && git commit -m "Translate: how deep V8 can nest the game's calls"`

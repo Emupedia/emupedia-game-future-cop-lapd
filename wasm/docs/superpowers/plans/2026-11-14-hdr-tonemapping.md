@@ -8,7 +8,7 @@
 
 **Tech Stack:** Rust, glow (OpenGL 3.3 core), GLSL 330.
 
-**Spec:** `docs/superpowers/specs/2026-11-14-hdr-tonemapping-design.md`
+**Spec:** `wasm/docs/superpowers/specs/2026-11-14-hdr-tonemapping-design.md`
 
 ## Global Constraints
 

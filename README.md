@@ -17,13 +17,13 @@ using [iced-x86] and [Cranelift]. Everything the game expects from Windows and D
 
 > **This project contains no game files. You need your own copy of the game.**
 
-![A mission in widescreen at 1920x1080](docs/screenshots/game.png)
+![A mission in widescreen at 1920x1080](assets/screenshots/game.png)
 
 <table>
   <tr>
-    <td width="33%"><img src="docs/screenshots/coop.png" alt="Two players in split screen"></td>
-    <td width="33%"><img src="docs/screenshots/precinct.png" alt="Precinct Assault"></td>
-    <td width="33%"><img src="docs/screenshots/menu.png" alt="The main menu"></td>
+    <td width="33%"><img src="assets/screenshots/coop.png" alt="Two players in split screen"></td>
+    <td width="33%"><img src="assets/screenshots/precinct.png" alt="Precinct Assault"></td>
+    <td width="33%"><img src="assets/screenshots/menu.png" alt="The main menu"></td>
   </tr>
   <tr>
     <td align="center"><em>Two players in split screen</em></td>
@@ -389,8 +389,8 @@ gamepad device choice and secondary bindings come from [FlukieL's fork](https://
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/launcher1.png" alt="Windows launcher screenshot"></td>
-    <td><img src="docs/screenshots/launcher2.png" alt="Windows launcher settings screenshot"></td>
+    <td><img src="assets/screenshots/launcher1.png" alt="Windows launcher screenshot"></td>
+    <td><img src="assets/screenshots/launcher2.png" alt="Windows launcher settings screenshot"></td>
   </tr>
 </table>
 
@@ -417,7 +417,7 @@ Building it: `cargo build --release --manifest-path launcher/Cargo.toml` (its ow
 
 An experimental alternative menu shell with mission statistics is hidden for now;
 `FCOP_ALT_MENU=1` turns it on for testing (`src/platform/alternative_menu.rs`,
-proposed achievements in [`docs/achievements.md`](docs/achievements.md)).
+proposed achievements in [`ACHIEVEMENTS.md`](ACHIEVEMENTS.md)).
 
 A complete modern game interface and a fully compilation-free game executable are not yet available.
 

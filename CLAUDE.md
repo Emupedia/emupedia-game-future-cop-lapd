@@ -24,6 +24,8 @@ derived from the EXE** (translated code, extracted data). `game_files/` is git-i
 
 ## How it works
 
+- `docs/` is reserved for the built browser site (GitHub Pages), as in the other ports: put no
+  documents there. Design notes and plans go in `wasm/docs/`, screenshots in `assets/screenshots/`.
 - `data/symbols.txt`: what we know about the game's functions and data, by address (name,
   description; "?" marks guesses). Keep it current when something new is understood.
 - `src/image.rs`: the EXE's sections and imports; `data/functions.json` and `data/symbols.txt`

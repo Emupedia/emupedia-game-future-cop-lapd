@@ -874,7 +874,7 @@ textures), wet streets / reflections in dark missions.
 
 ### 4. Browser port (branch `wasm-port`)
 
-Design: `docs/superpowers/specs/2026-12-25-browser-port-design.md`; plans in `docs/superpowers/plans/`;
+Design: `wasm/docs/superpowers/specs/2026-12-25-browser-port-design.md`; plans in `wasm/docs/superpowers/plans/`;
 how to build and test: `wasm/README.md`. Decided (the user, 2026-12-25): the site's build translates the US
 EXE into WebAssembly and ships it in `docs/`; players supply no EXE. That departs from "never commit anything
 derived from the EXE" for the built site only; the native builds keep the rule.

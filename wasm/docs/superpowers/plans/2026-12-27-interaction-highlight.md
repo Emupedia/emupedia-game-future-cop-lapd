@@ -1,6 +1,6 @@
 # Interaction highlight: implementation plan
 
-**Spec:** `docs/superpowers/specs/2026-12-27-interaction-highlight-design.md`
+**Spec:** `wasm/docs/superpowers/specs/2026-12-27-interaction-highlight-design.md`
 **Execution:** in this session, test first.
 
 ## Tasks

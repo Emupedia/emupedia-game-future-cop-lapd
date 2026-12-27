@@ -10,7 +10,7 @@
 >
 > **Not this port's AI work:** the game, and the native Rust port it is built on (future_rust_cop and its authors).
 
-The port is being built in steps; the design and the plans are in `../docs/superpowers/`. So far the game
+The port is being built in steps; the design and the plans are in `docs/superpowers/`. So far the game
 runs in the browser: its movies (Space skips one), the menu with mouse and keyboard, missions, and sound,
 with the data files fetched as the game reads them. The page waits for a click or a key before it starts,
 as browsers let no sound out before one. Not yet: menu music and gamepads.

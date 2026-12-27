@@ -8,7 +8,7 @@
 
 **Tech Stack:** EmuShell (plain ES modules), the existing wasm runtime (Rust, wasm-bindgen 0.2.129), headless Chrome over the DevTools protocol for the checks, Node 24.
 
-**Spec:** `docs/superpowers/specs/2026-12-26-emushell-bar-design.md`
+**Spec:** `wasm/docs/superpowers/specs/2026-12-26-emushell-bar-design.md`
 
 ## Global Constraints
 

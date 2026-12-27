@@ -8,7 +8,7 @@
 
 **Tech Stack:** Rust `wasm32-unknown-unknown`, wasm-bindgen 0.2.129, web-sys, web-time, glow on WebGL2, binaryen `wasm-merge`, JSPI, Node 24 for the tests.
 
-**Spec:** `docs/superpowers/specs/2026-12-25-browser-port-design.md` (step 2 of "Order of work")
+**Spec:** `wasm/docs/superpowers/specs/2026-12-25-browser-port-design.md` (step 2 of "Order of work")
 
 ## Global Constraints
 

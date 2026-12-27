@@ -223,7 +223,8 @@ Known WebGL2 gaps:
 
 In this repository on a `wasm-port` branch, laid out like the other ports: `wasm/` (build
 script, page, tools, EmuShell as a submodule in `wasm/shell`) and the built site in `docs/`,
-published with GitHub Pages. The notes and screenshots already in `docs/` stay beside it. The
+published with GitHub Pages. `docs/` holds only the built site, as in the other ports: the
+design and the plans are in `wasm/docs/`, the screenshots in `assets/screenshots/`. The
 build script takes the path of the EXE. `wasm/README.md` carries the AI notice the other ports
 carry.
 
