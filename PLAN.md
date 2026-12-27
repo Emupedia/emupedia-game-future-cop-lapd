@@ -93,6 +93,8 @@ Next:
   the user natively)
 - [ ] "Show FPS" in Preferences (and the launcher) is a drop-down: off, or one of the four corners
   (2026-12-27; checked in the browser, to be checked by the user natively)
+- [ ] The pause menu stands upright, "Game Paused" over Resume, Abort, Display, Audio, Keyboard,
+  Gamepad (2026-12-27; checked in the browser, to be checked by the user natively)
 - [ ] PlayStation look in Glide (`light.rs`, 2026-11-04; to be checked by the user):
   - Texture Coloring: light above the texture's own brightness (byte 0x80 = 1.0, up to
     2.0: lamps, flashes) as the software renderer and the PlayStation show it; the game's
@@ -921,6 +923,8 @@ Open:
       its contents so that a deploy never mixes old and new files (checked by `wasm/test/publishing.mjs`
       and `published.mjs`). The page fetches the game data from its own path on the same host, so
       the data has to be published there too.
+- [x] A lost WebGL context (sleep, a driver reset) stops the game with a message and Restart, instead
+      of a crash at the next mission (seen live 2026-12-27; `wasm/test/context-lost.mjs`).
 - [ ] Later: menu music, gamepads, comparing real play.
 - Known: an x87 add or multiply of two NaNs may keep the other NaN's payload than the machine code.
 - Minor: the 50,000-locals check does not count the parameter; `translate`'s refusal prints the expected

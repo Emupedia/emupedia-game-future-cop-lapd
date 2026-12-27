@@ -782,7 +782,9 @@ derived from the EXE** (translated code, extracted data). `game_files/` is git-i
   game's WM_INITDIALOG (`init`), handle them (`command`, which may name a dialog to open
   on top: the modal loop runs it), save them on OK (`ok`); our
   controls have ids from 0x7E00 and the game's procedure never sees them. The pause bar
-  (166) gets a "Display" button: Preferences (101) with the game's procedure 0x402030 (not
+  (166, "Game Paused" over its buttons, one above the other: Resume, Abort, Display, Audio,
+  Keyboard, Gamepad)
+  gets a "Display" button: Preferences (101) with the game's procedure 0x402030 (not
   its caller 0x402000, which resets the game state), without Renderer, Display Mode,
   FullScreen, Controller and Audio, our rows in the left column.
   The game never saves its Filtering box (byte [0x48c154], 1 at start) or gamma slider (dword

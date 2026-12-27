@@ -52,7 +52,7 @@ const CAMERA_LABEL: u32 = 1063;
 const TRANSFORM_Y: i32 = 224;
 /// Track checkbox IDs fit within the dialog's reserved range for our controls.
 const MENU_MUSIC_FIRST: u32 = FIRST_OURS + 48;
-const MENU_MUSIC_LIMIT: usize = (SHOW_FPS_LABEL - MENU_MUSIC_FIRST) as usize;
+const MENU_MUSIC_LIMIT: usize = (PAUSED_LABEL - MENU_MUSIC_FIRST) as usize;
 /// Its gamma slider (shown with Glide); the game reads it only when Glide starts.
 const GAMMA: u32 = 1118;
 /// The game's gamma: slider position * [GAMMA_SCALE] - [GAMMA_BASE] (doubles, as 0x43a540).
@@ -122,6 +122,12 @@ const ADDRESS: u32 = FIRST_OURS + 12;
 const PAUSE: u32 = 166;
 const PAUSE_BUTTONS: [u32; 4] = [1138, 1137, 1139, 1140];
 const DISPLAY: u32 = FIRST_OURS + 13;
+/// The pause menu's buttons: their width and the space between them, in dialog units.
+const PAUSE_WIDE: i32 = 72;
+const PAUSE_GAP: i32 = 4;
+/// Its heading "Game Paused", and the rows it takes above the buttons.
+const PAUSED_LABEL: u32 = FIRST_OURS + 0xfd;
+const PAUSE_HEADING: i32 = 14;
 
 /// The Choose Controller Profile dialog: our "Xbox Controller" button below its Gravis
 /// Gamepad button (`dinput::xbox_profile`).
@@ -186,7 +192,7 @@ pub const GAMEPAD_SECONDARY: u32 = FIRST_OURS + 44;
 /// Preferences: skip the logo and intro videos at the start (`dshow::skip_intro`).
 const SKIP_INTRO: u32 = FIRST_OURS + 43;
 /// Preferences: light what a press of Action would work on (`highlight.rs`); the last of our
-/// numbers, above the menu music's (and the Show FPS label's).
+/// numbers, above the menu music's (and the labels of Show FPS and Game Paused).
 const HIGHLIGHT: u32 = FIRST_OURS + 0xff;
 /// The Controller dialog's "Player1" / "Player2 " titles.
 const PLAYER_TITLES: [u32; 2] = [1025, 1154];
@@ -385,19 +391,25 @@ pub fn adjust(template: u32, t: &mut Template) {
         t.rect[3] += down;
     }
     if template == PAUSE {
-        // Resume, Abort, Audio, Controls, Gamepad, Display: 56 units wide, 2 apart, about as
-        // wide as before
+        // the game's four (a row of its own) and our two, one above the other below "Game Paused":
+        // Resume, Abort, Display, Audio, Keyboard (the game's Controls), Gamepad; the margins the
+        // game's own
         let Some(r) = t.items.iter().find(|i| i.id == PAUSE_BUTTONS[0]).map(|i| i.rect) else { return };
-        let x = |k: i32| r[0] + k * 58;
-        for (k, id) in PAUSE_BUTTONS.iter().enumerate() {
-            if let Some(i) = t.items.iter_mut().find(|i| i.id == *id) {
-                i.rect = [x(k as i32), r[1], 56, r[3]];
+        let [left, top, _, height] = r;
+        let place = |row: i32| [left, top + PAUSE_HEADING + row * (height + PAUSE_GAP), PAUSE_WIDE, height];
+        // (a static text, centred: the mission stands still behind the menu)
+        t.items.push(Item { class: Class::Static, id: PAUSED_LABEL, text: "Game Paused".into(), style: VISIBLE | 1, ex_style: 0, rect: [left, top, PAUSE_WIDE, 8] });
+        for (row, id) in [0, 1, 3, 4].into_iter().zip(PAUSE_BUTTONS) {
+            if let Some(i) = t.items.iter_mut().find(|i| i.id == id) {
+                i.rect = place(row);
             }
         }
         // default push buttons like the game's four (they are drawn so)
-        for (k, id, text) in [(4, GAMEPAD, "Gamepad"), (5, DISPLAY, "Display")] {
-            t.items.push(Item { class: Class::Button, id, text: text.into(), style: VISIBLE | TABSTOP | 1, ex_style: 0, rect: [x(k), r[1], 56, r[3]] });
+        for (row, id, text) in [(2, DISPLAY, "Display"), (5, GAMEPAD, "Gamepad")] {
+            t.items.push(Item { class: Class::Button, id, text: text.into(), style: VISIBLE | TABSTOP | 1, ex_style: 0, rect: place(row) });
         }
+        t.rect[2] = 2 * left + PAUSE_WIDE;
+        t.rect[3] = 2 * top + PAUSE_HEADING + 6 * height + 5 * PAUSE_GAP;
     }
     if template == PREFERENCES {
         // from the pause bar: only what can change while a mission runs
