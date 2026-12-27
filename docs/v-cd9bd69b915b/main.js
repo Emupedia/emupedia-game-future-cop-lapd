@@ -51,7 +51,7 @@ async function play() {
 	// (only now: these need what was just checked)
 	const [glue, { drive }, files, page, { createCanvasShell }, { shellOptions, followGame }] = await Promise.all([import('./fcop.js'), import('./sched.js'), import('./files.js'), import('./page.js'), import('./shell/canvas-shell.js'), import('./shell-config.js')]);
 	const { createSizer } = await import('./sizer.js');
-	const ex = await glue.default();
+	const ex = await glue.default({ module_or_path: files.program(new URL('fcop_bg.wasm', import.meta.url).href) });
 	const list = await fetch(MANIFEST, { cache: 'no-store' });
 	if (!list.ok) throw new Error(`${MANIFEST}: HTTP ${list.status}`);
 	const entries = await list.json();
@@ -101,7 +101,7 @@ async function play() {
 	const measured = displayHz().then(glue.set_display_hz);
 	await Promise.race([measured, new Promise((done) => setTimeout(done, 1000))]);
 	// (for the checks: only test builds have these)
-	if (glue.smoke) window.fcop = { video: glue.video_shown, frames: glue.frames, dialog: glue.dialog_open, depth: glue.depth_buffer, passes: glue.passes, effect: glue.set_effect, highlights: glue.highlights, place: glue.place, bareSpots: glue.bare_spots, heal: glue.heal, audio: glue.audio_callbacks, peak: glue.audio_peak, blends: glue.animation_blends, level: page.volumeLevel, has: glue.dialog_has, render: glue.render_size, player: glue.player_position, heading: glue.player_heading, state: glue.game_state, swMode: glue.sw_mode, swCounts: glue.sw_counts, swWalks: glue.sw_walks, depthPoints: glue.depth_points, controlBox: glue.dialog_place, controlText: glue.dialog_text, shell };
+	if (glue.smoke) window.fcop = { video: glue.video_shown, frames: glue.frames, dialog: glue.dialog_open, depth: glue.depth_buffer, passes: glue.passes, effect: glue.set_effect, highlights: glue.highlights, place: glue.place, bareSpots: glue.bare_spots, heal: glue.heal, audio: glue.audio_callbacks, peak: glue.audio_peak, blends: glue.animation_blends, level: page.volumeLevel, has: glue.dialog_has, render: glue.render_size, player: glue.player_position, heading: glue.player_heading, state: glue.game_state, swMode: glue.sw_mode, swCounts: glue.sw_counts, swWalks: glue.sw_walks, depthPoints: glue.depth_points, controlBox: glue.dialog_place, controlText: glue.dialog_text, waits: glue.frame_waits, dialogScale: glue.dialog_scale, shell };
 	if (glue.smoke) window.fcop.settings = { state: glue.shell_state, volume: glue.shell_volume, frameRate: glue.shell_frame_rate, bind: glue.shell_bind, reset: glue.shell_reset_keys, vk: glue.shell_vk, mouseBind: glue.shell_mouse_bind };
 	// the game opens with its movies, and the browser lets them be heard only after a click or
 	// a key: it starts then. (Listening for the game's input only after that keeps the click

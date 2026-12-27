@@ -1,19 +1,19 @@
 /* @ts-self-types="./fcop.d.ts" */
-import * as import1 from "./files.js"
-import * as import2 from "./sched.js"
-import * as import3 from "./files.js"
-import * as import4 from "./files.js"
-import * as import5 from "./sched.js"
+import * as import1 from "./sched.js"
+import * as import2 from "./page.js"
+import * as import3 from "./page.js"
+import * as import4 from "./page.js"
+import * as import5 from "./page.js"
 import * as import6 from "./page.js"
 import * as import7 from "./page.js"
 import * as import8 from "./page.js"
-import * as import9 from "./page.js"
-import * as import10 from "./page.js"
-import * as import11 from "./page.js"
-import * as import12 from "./page.js"
-import * as import13 from "./sched.js"
+import * as import9 from "./files.js"
+import * as import10 from "./files.js"
+import * as import11 from "./files.js"
+import * as import12 from "./sched.js"
+import * as import13 from "./page.js"
 import * as import14 from "./page.js"
-import * as import15 from "./page.js"
+import * as import15 from "./sched.js"
 import * as import16 from "./page.js"
 
 
@@ -1012,21 +1012,21 @@ function __wbg_get_imports() {
     return {
         __proto__: null,
         "./fcop_bg.js": import0,
-        "./files.js": import1,
-        "./sched.js": import2,
-        "./files.js": import3,
-        "./files.js": import4,
-        "./sched.js": import5,
+        "./sched.js": import1,
+        "./page.js": import2,
+        "./page.js": import3,
+        "./page.js": import4,
+        "./page.js": import5,
         "./page.js": import6,
         "./page.js": import7,
         "./page.js": import8,
-        "./page.js": import9,
-        "./page.js": import10,
-        "./page.js": import11,
-        "./page.js": import12,
-        "./sched.js": import13,
+        "./files.js": import9,
+        "./files.js": import10,
+        "./files.js": import11,
+        "./sched.js": import12,
+        "./page.js": import13,
         "./page.js": import14,
-        "./page.js": import15,
+        "./sched.js": import15,
         "./page.js": import16,
     };
 }
