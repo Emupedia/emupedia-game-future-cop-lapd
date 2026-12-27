@@ -20,6 +20,8 @@ raw-window-handle = "0.6"
 gilrs = "0.11.2"
 sha2 = "0.11.1"
 png = "0.18"
+# the dialogs' lettering (`platform/dialog/skin.rs`)
+ab_glyph = "0.2"
 wasm-encoder = { version = "0.264", optional = true }
 
 # Preserve controller event ordering on Windows during rapid WGI hotplug.

@@ -95,6 +95,9 @@ Next:
   (2026-12-27; checked in the browser, to be checked by the user natively)
 - [ ] The pause menu stands upright, "Game Paused" over Resume, Abort, Display, Audio, Keyboard,
   Gamepad (2026-12-27; checked in the browser, to be checked by the user natively)
+- [ ] The dialogs look like the main menu (its plate, handles, buttons and lettering, from the
+  player's `febmp.bin`; `dialog/skin.rs`, `skinned.rs`), and the browser's landing page too
+  (`wasm/web/landing-art.js`); 2026-12-27, to be checked by the user natively
 - [ ] PlayStation look in Glide (`light.rs`, 2026-11-04; to be checked by the user):
   - Texture Coloring: light above the texture's own brightness (byte 0x80 = 1.0, up to
     2.0: lamps, flashes) as the software renderer and the PlayStation show it; the game's

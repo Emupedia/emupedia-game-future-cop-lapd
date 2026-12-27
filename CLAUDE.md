@@ -777,7 +777,11 @@ derived from the EXE** (translated code, extracted data). `game_files/` is git-i
   messages are dispatched as usual) and implements DialogBoxParamA, EndDialog, GetDlgItem...,
   MessageBoxA; user32 routes window functions on dialog handles (0x00DAxxyy) here. `draw.rs`
   draws them into a 640x480 ARGB overlay (`window::set_overlay`, stretched over the frame) with
-  `font.rs` (public-domain 8x8 font, set proportionally). `extend.rs` is where our own
+  `font.rs` (public-domain 8x8 font, set proportionally). Where the menu's art is there, the
+  dialogs look like the main menu (`skin.rs` reads it from the player's `febmp.bin` at run time:
+  a count and then 16-bit BMPs, plate 64, button 81/82, arrows 124/125; lettering Orbitron via
+  `ab_glyph`; `skinned.rs` draws: plate, handles beside it where there is room, pill buttons gold
+  when pointed at or chosen by pad, dark fields). `extend.rs` is where our own
   settings go: change a template before it is built (`adjust`), fill our controls after the
   game's WM_INITDIALOG (`init`), handle them (`command`, which may name a dialog to open
   on top: the modal loop runs it), save them on OK (`ok`); our

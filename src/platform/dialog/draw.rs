@@ -20,14 +20,14 @@ const SELECT: u32 = 0xff2e_58c8;
 const PAD: u32 = 0xffff_d040;
 const PAD_SOFT: u32 = 0x60ff_d040;
 
-struct Canvas {
+pub(super) struct Canvas {
     px: Vec<u32>,
     /// x0 y0 x1 y1: drawing stays inside
-    clip: [i32; 4],
+    pub(super) clip: [i32; 4],
 }
 
 impl Canvas {
-    fn put(&mut self, x: i32, y: i32, c: u32) {
+    pub(super) fn put(&mut self, x: i32, y: i32, c: u32) {
         let k = self.clip;
         if x >= k[0] && x < k[2] && y >= k[1] && y < k[3] {
             let p = &mut self.px[(y * OV_W + x) as usize];
@@ -35,7 +35,7 @@ impl Canvas {
         }
     }
 
-    fn fill(&mut self, r: [i32; 4], c: u32) {
+    pub(super) fn fill(&mut self, r: [i32; 4], c: u32) {
         for y in r[1]..r[3] {
             for x in r[0]..r[2] {
                 self.put(x, y, c);
@@ -43,7 +43,7 @@ impl Canvas {
         }
     }
 
-    fn controller_icon(&mut self, cell: usize, playstation: bool, x: i32, y: i32, size: i32) {
+    pub(super) fn controller_icon(&mut self, cell: usize, playstation: bool, x: i32, y: i32, size: i32) {
         let Some(atlas) = super::controller_glyphs::atlas(playstation) else { return };
         if size <= 0 || cell >= 20 { return; }
         let (sx, sy) = ((cell % 4) * 128, (cell / 4) * 128);
@@ -75,7 +75,7 @@ impl Canvas {
         }
     }
 
-    fn frame(&mut self, r: [i32; 4], c: u32) {
+    pub(super) fn frame(&mut self, r: [i32; 4], c: u32) {
         self.fill([r[0], r[1], r[2], r[1] + 1], c);
         self.fill([r[0], r[3] - 1, r[2], r[3]], c);
         self.fill([r[0], r[1] + 1, r[0] + 1, r[3] - 1], c);
@@ -160,7 +160,7 @@ pub fn caret_reset() {
 
 /// Text that can be typed, in `r` (its well): when it has the focus, selected as a whole
 /// (highlighted) or not, and the blinking caret after it.
-fn typed_text(cv: &mut Canvas, r: [i32; 4], text: &str, focus: bool, whole: bool, fg: u32) {
+pub(super) fn typed_text(cv: &mut Canvas, r: [i32; 4], text: &str, focus: bool, whole: bool, fg: u32) {
     let t = [r[0] + 2, r[1], r[2] - 2, r[3]];
     let w = text_width(text);
     let y = (r[1] + r[3] - 8) / 2;
@@ -174,12 +174,12 @@ fn typed_text(cv: &mut Canvas, r: [i32; 4], text: &str, focus: bool, whole: bool
     }
 }
 
-fn inset(r: [i32; 4], d: i32) -> [i32; 4] {
+pub(super) fn inset(r: [i32; 4], d: i32) -> [i32; 4] {
     [r[0] + d, r[1] + d, r[2] - d, r[3] - d]
 }
 
 /// Text drawn for `&`-marked mnemonics: without the `&`.
-fn plain(s: &str) -> String {
+pub(super) fn plain(s: &str) -> String {
     s.replace("&&", "\u{1}").replace('&', "").replace('\u{1}', "&")
 }
 
@@ -338,6 +338,11 @@ fn rows(cv: &mut Canvas, r: [i32; 4], items: &[(String, u32)], sel: i32, top: i3
 }
 
 fn dialog(cv: &mut Canvas, d: &Dialog, above: bool, modern: bool) {
+    // the main menu's look, where its art is; the geometry and hit-testing are the same
+    if let Some(art) = super::skin::art().filter(|_| !modern) {
+        super::skinned::dialog(cv, d, art);
+        return;
+    }
     let r = d.rect;
     // Keep the original geometry and hit-testing; only the opt-in presentation changes.
     if modern {
@@ -396,6 +401,9 @@ pub(super) fn modern_preview() -> bool {
 /// All open dialogs, the topmost last, as ARGB pixels of OV_W x OV_H.
 pub fn render(dialogs: &[Dialog]) -> Vec<u32> {
     let mut cv = Canvas { px: vec![0; (OV_W * OV_H) as usize], clip: [0, 0, OV_W, OV_H] };
+    if super::skin::art().is_some() && !modern_preview() && super::skinned::over_menu() {
+        super::skinned::shade(&mut cv);
+    }
     for (k, d) in dialogs.iter().enumerate() {
         dialog(&mut cv, d, k > 0, modern_preview());
     }

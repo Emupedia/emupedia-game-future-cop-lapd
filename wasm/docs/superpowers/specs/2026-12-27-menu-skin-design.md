@@ -7,6 +7,12 @@ like the main menu: its textured metal plate with the silver handles, rounded bl
 turn gold when pointed at, dark inset fields, and lettering like the menu's. Approved from a
 mock-up (2026-12-27).
 
+## Landing page
+
+The browser's page before the game takes the same pieces (`wasm/web/landing-art.js`): the plate for
+its panels, the handles at its sides, the button for "Click to play" (gold under the mouse), dark
+inset fields. Its title, subtitle and badge stay. Without the art it keeps its old look.
+
 ## Art
 
 The pieces are cut at run time from the player's own `febmp.bin` (the menu art: a count, then BMP
@@ -31,7 +37,8 @@ their case. Text too wide for its place is drawn closer, then smaller.
 All the game's dialogs, as they share the drawing code (pause menu, Preferences, Audio, Keyboard,
 Gamepad, Advanced Graphics, Load and Save, messages), on the desktop and in the browser. Where
 controls are and what they do does not change. The handles are drawn outside a dialog where there
-is room for them.
+is room for them. Over the main menu the menu is dimmed behind a dialog, so that its own handles
+do not show around the dialog's.
 
 ## Checking
 

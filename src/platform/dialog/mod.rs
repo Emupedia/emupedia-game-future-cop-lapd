@@ -9,6 +9,8 @@ pub mod controller_glyphs;
 pub mod draw;
 pub mod extend;
 pub mod font;
+pub mod skin;
+mod skinned;
 pub mod template;
 
 use super::menupad::PadEvent;
@@ -960,6 +962,9 @@ fn is_input(msg: u32) -> bool {
 
 /// Show a dialog and run it until it ends; returns its result.
 fn run(c: &mut Cpu, mut d: Dialog, param: u32) -> u32 {
+    // (the menu's art, before anything is drawn and with nothing locked: in the browser the
+    // thread waits while its file is fetched)
+    skin::preload();
     let hwnd = d.hwnd;
     let first = d.controls.first().map_or(0, |c| c.hwnd);
     let proc_ = d.proc_;

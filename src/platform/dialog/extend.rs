@@ -123,10 +123,10 @@ const PAUSE: u32 = 166;
 const PAUSE_BUTTONS: [u32; 4] = [1138, 1137, 1139, 1140];
 const DISPLAY: u32 = FIRST_OURS + 13;
 /// The pause menu's buttons: their width and the space between them, in dialog units.
-const PAUSE_WIDE: i32 = 72;
+const PAUSE_WIDE: i32 = 96;
 const PAUSE_GAP: i32 = 4;
 /// Its heading "Game Paused", and the rows it takes above the buttons.
-const PAUSED_LABEL: u32 = FIRST_OURS + 0xfd;
+pub(super) const PAUSED_LABEL: u32 = FIRST_OURS + 0xfd;
 const PAUSE_HEADING: i32 = 14;
 
 /// The Choose Controller Profile dialog: our "Xbox Controller" button below its Gravis
@@ -412,6 +412,10 @@ pub fn adjust(template: u32, t: &mut Template) {
         t.rect[3] = 2 * top + PAUSE_HEADING + 6 * height + 5 * PAUSE_GAP;
     }
     if template == PREFERENCES {
+        // the menu's look names the screen at its top, where there is room (`skinned.rs`)
+        if t.title.trim().is_empty() {
+            t.title = "Preferences".into();
+        }
         // from the pause bar: only what can change while a mission runs
         let paused = super::is_open(PAUSE);
         if paused {
@@ -501,7 +505,8 @@ pub fn adjust(template: u32, t: &mut Template) {
                     let y = g[1] + g[3] + 5 + 15 * k;
                     ([g[0], y + 2, 52, 8], [g[0] + 54, y, g[2] - 54, 100])
                 };
-                if id == FRAME_RATE {
+                // (a page has no V-Sync: its list keeps the whole width)
+                if id == FRAME_RATE && !cfg!(target_arch = "wasm32") {
                     // V-Sync: on the label's line in the pause bar's column, else right of the combo
                     let rect = if paused {
                         l[2] -= 44;
