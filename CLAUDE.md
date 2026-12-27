@@ -955,7 +955,7 @@ by `wasm/tools/landing-art.mjs`.) `game_files/` is git-ignored.
   (cargo-ndk, aapt2, aapt add -0, zipalign -P 16, ~/.android/debug.keystore; `ABIS=arm64-v8a`
   for the phone only). SDK here: `C:/Program Files (x86)/Android/android-sdk` (NDK 28.2;
   sdkmanager.bat fails on the spaces: call it by the short path C:\PROGRA~2\...). adb from Git
-  Bash: `MSYS_NO_PATHCONV=1`, `ANDROID_SERIAL=R5CW21NF38J` (the user's Galaxy S23 Ultra). Game
+  Bash: `MSYS_NO_PATHCONV=1`, `ANDROID_SERIAL=<from adb devices>` (the user's Galaxy S23 Ultra). Game
   files and `fcop.env` (FCOP_ switches, a line each) in
   /sdcard/Android/data/io.github.future_rust_cop.fcop/files (folders the app made itself: one
   made by adb first is not readable); log in logcat (`adb logcat -s fcop:*`) and fcop.log there.
