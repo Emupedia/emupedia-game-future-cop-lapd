@@ -335,7 +335,7 @@ flat in uvec4 vmode;   // combine units and texture, packed by `add`
 flat in vec4 st_box;   // the primitive's texture rectangle
 flat in uint veffect;  // what effect it is (`effects::Effect`), 0 none
 uniform int show_effects;  // FCOP_GBUFFER=effects: each kind in a colour of its own
-uniform float highlight;   // what a press of Action would work on: the light's strength, 0 none
+uniform int highlight;     // 1: part of what a press of Action would work on, tinted green
 // lit smoke (`lights.rs`): the dynamic lights of this view's last picture, as its pass has them
 const int SMOKE_MAX = 32;
 uniform int smoke_count;
@@ -511,8 +511,9 @@ void main() {
         }
         c = min(c * (1.0 + smoke_k * sum), vec3(1.0));
     }
-    // a soft light on what a press of Action would work on, also where it is dark
-    if (highlight > 0.0) c = min(c + highlight * (0.45 * c + vec3(0.14, 0.13, 0.09)), vec3(1.0));
+    // what a press of Action would work on: a see-through green over it (its own picture still
+    // shows), also seen where it is dark
+    if (highlight != 0) c = mix(c, vec3(0.1, 0.9, 0.2), 0.3);
     color = vec4(c, a);
     if (show_effects != 0) {
         const vec3 kinds[8] = vec3[8](vec3(0.0), vec3(0.6), vec3(1.0, 0.4, 0.0), vec3(1.0, 1.0, 0.0),
@@ -1439,8 +1440,7 @@ impl Glide {
                 }
             }
             // (not on what only adds light: glows would grow)
-            let shine = if s.highlight && dst != glow::ONE { super::highlight::pulse() } else { 0.0 };
-            gl.uniform_1_f32(u.highlight.as_ref(), shine);
+            gl.uniform_1_i32(u.highlight.as_ref(), (s.highlight && dst != glow::ONE) as i32);
             gl.uniform_1_i32(u.show_effects.as_ref(), (self.gbuf.is_some() && super::effects::showing()) as i32);
             // lit smoke: additive effects of the 3D picture take the view's last lights
             let lit = match (&self.gdepth, self.gbuf) {

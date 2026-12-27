@@ -1,4 +1,5 @@
-// What a press of Action would work on is lit (Preferences, "Highlight Interactables"), in a
+// What a press of Action would work on is tinted a steady green (Preferences, "Highlight
+// Interactables"), in a
 // browser: a turret to claim, a lift, a console, a beacon and the floor of a spot, each with the
 // robot put before it; unlit with the setting off (the turret also with the robot turned away),
 // and the box in Preferences switches it.
@@ -58,27 +59,44 @@ async function stand(page, [x, y, z], back, yaw, away = false) {
 /** Lit things near (x, z). */
 const near = (r, [x, , z]) => r.lit.filter((l) => Math.abs(l.at[0] - x) < 16384 && Math.abs(l.at[2] - z) < 16384);
 
-/** How many pixels around the robot (the middle of the picture, where what can be used stands:
- *  guns firing elsewhere do not count) got brighter from one screenshot to the other. */
-function brighter(page, from, to) {
-	return page.evaluate(`(async () => {
-		const read = async (picture) => {
+/** Looks at the pixels around the robot (the middle of the picture, where what can be used stands:
+ *  guns firing elsewhere do not count). `changed`: how many differ from picture `off` to the first
+ *  of `on`. `green`: how many turned green against `off` in every picture of `on` (a flickering
+ *  light drops out). `spread`: how much the green added to those, on average, differs between the
+ *  pictures of `on` (0: the same; a light pulsing to half would give 0.5). `shows`: how much of
+ *  the light and dark of the thing under them is left (1: all, 0: a flat fill that hides it). */
+function look(page, off, ...on) {
+	return page.evaluate(`(async (pictures) => {
+		const [o, ...shown] = await Promise.all(pictures.map(async (picture) => {
 			const img = new Image();
 			img.src = 'data:image/png;base64,' + picture;
 			await img.decode();
 			const g = new OffscreenCanvas(img.width, img.height).getContext('2d');
 			g.drawImage(img, 0, 0);
 			return g.getImageData(320, 280, 640, 540).data;
-		};
-		const a = await read('${from}'), b = await read('${to}');
-		let n = 0;
-		for (let i = 0; i < a.length; i += 4)
-			if (3 * (b[i] - a[i]) + 6 * (b[i + 1] - a[i + 1]) + (b[i + 2] - a[i + 2]) > 80) n++;
-		return n;
-	})()`);
+		}));
+		const differ = (p, q, i) => Math.abs(3 * (q[i] - p[i]) + 6 * (q[i + 1] - p[i + 1]) + (q[i + 2] - p[i + 2])) > 80;
+		const gain = (p, i) => p[i + 1] - o[i + 1] - (p[i] - o[i] + p[i + 2] - o[i + 2]) / 2;
+		let changed = 0, green = 0;
+		const added = shown.map(() => 0);
+		let x = 0, y = 0, xx = 0, yy = 0;
+		const bright = (p, i) => 3 * p[i] + 6 * p[i + 1] + p[i + 2];
+		for (let i = 0; i < o.length; i += 4) {
+			if (differ(o, shown[0], i)) changed++;
+			if (shown.every((p) => gain(p, i) > 20)) {
+				green++;
+				shown.forEach((p, k) => (added[k] += gain(p, i)));
+				const a = bright(o, i), b = bright(shown[0], i);
+				x += a, y += b, xx += a * a, yy += b * b;
+			}
+		}
+		const was = green * xx - x * x;
+		const low = Math.min(...added), high = Math.max(...added);
+		return { changed, green, spread: high ? (high - low) / high : 0, shows: was > 0 ? Math.sqrt(Math.max(0, green * yy - y * y) / was) : 0 };
+	})(${JSON.stringify([off, ...on])})`);
 }
 
-/** `spot` lights a thing of kind `kind` (none: the floor), shown in the picture, only while the
+/** `spot` lights a thing of kind `kind` (none: the floor) green in the picture, only while the
  *  robot faces it (`turning`: facing counts) and the setting is on. */
 async function lights(page, name, spot, kind, back, turning) {
 	const shot = async (what) => {
@@ -105,23 +123,28 @@ async function lights(page, name, spot, kind, back, turning) {
 	let first = await shot('off-1');
 	await page.sleep(400);
 	let off = await shot('off-2');
-	for (let k = 0; k < 20 && (await brighter(page, first, off)) > 2000; k++) {
+	for (let k = 0; k < 20 && (await look(page, first, off)).changed > 2000; k++) {
 		first = off;
 		await page.sleep(400);
 		off = await shot('off-2');
 	}
 	await page.evaluate(`fcop.effect(${HIGHLIGHT}, 1)`);
 	await page.sleep(700);
-	const still = await brighter(page, first, off);
-	// (the light pulses: the brightest of a few moments)
-	let changed = 0;
+	// (how much changes, and turns green, by itself: between the two unlit pictures)
+	const still = await look(page, first, off);
+	// (three moments, a third of a second or so apart: a pulsing light differs between them)
+	const on = [];
 	for (let k = 0; k < 3; k++) {
-		changed = Math.max(changed, await brighter(page, off, await shot('on')));
-		await page.sleep(350);
+		on.push(await shot(`on-${k + 1}`));
+		await page.sleep(400);
 	}
+	const { green, spread, shows } = await look(page, off, ...on);
 	assert(near(await report(page), spot).length, `${name}: the robot is still there: ${JSON.stringify(await report(page))}`);
-	console.log(`${name}: ${changed} pixels brighter (${still} by themselves)`);
-	assert(changed > 2 * still + 1500, `${name}: brighter with the setting on`);
+	console.log(`${name}: ${green} pixels green, spread ${spread.toFixed(3)} (${still.green} turn green by themselves unlit), shows ${shows.toFixed(2)}`);
+	assert(green > 2 * still.green + 1500, `${name}: green with the setting on`);
+	// (on average over them: the camera sways, and the robot's police lights shine onto some)
+	assert(spread < 0.15, `${name}: the light holds still`);
+	assert(shows > 0.5, `${name}: the thing shows under the green`);
 
 	if (turning) {
 		await stand(page, spot, back, yaw, true);

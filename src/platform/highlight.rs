@@ -1,4 +1,4 @@
-//! A soft light on what a press of Action would work on (`wasm/docs/superpowers/specs/
+//! A steady, see-through green on what a press of Action would work on (`wasm/docs/superpowers/specs/
 //! 2026-12-27-interaction-highlight-design.md`). The game asks for a fresh press (robot data
 //! +0x40 == 0, kept by 0x4465c0) in a few places; this module watches them, never changing what
 //! they do. Positions are the game's 20.12 (x, y up, z), 4096 a turn for angles.
@@ -320,12 +320,6 @@ pub fn forget_drawn() {
         LAST_DRAWN.set(d.len() as u32);
         d.clear();
     });
-}
-
-/// The light's strength now, slowly up and down (1.2 s of game time).
-pub fn pulse() -> f32 {
-    let t = (mem().rd32(GAME_TIME.at()) % 360) as f32 / 360.0;
-    0.75 + 0.25 * (t * std::f32::consts::TAU).sin()
 }
 
 /// For `wasm/test/highlight.mjs`: the robot, every thing in the mission a press can work on,

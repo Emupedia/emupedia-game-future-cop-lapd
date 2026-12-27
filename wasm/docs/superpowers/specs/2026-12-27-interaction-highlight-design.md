@@ -3,7 +3,7 @@
 ## Intent
 
 Nothing in the game shows what reacts to the Action button. When the player's robot faces
-something that a press of Action would work on right now, it is brightened softly. A setting in
+something that a press of Action would work on right now, it is tinted green. A setting in
 Preferences turns it off; it is on by default.
 
 ## What reacts to a press
@@ -29,7 +29,8 @@ faces:
 - **What lights up:** the thing itself. For a box or trigger, the lift, prop or beacon with a model
   at it; where there is none, the floor tiles under it. (In the missions visited, every
   spot had one.)
-- **Look:** a soft brightening, pulsing slowly (about 1.2 s).
+- **Look:** a steady, see-through green: the thing's own picture shows through it (first a slowly
+  pulsing white; changed after playing it).
 - **Setting:** "Highlight Interactables" in Preferences (REG_DWORD `HighlightInteractables`,
   default on; `FCOP_HIGHLIGHT=0/1`), on the desktop and in the browser. Only the 3D renderer
   draws it.
