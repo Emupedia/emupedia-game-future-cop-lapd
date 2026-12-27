@@ -78,6 +78,19 @@ async function play() {
 		shell.stop();
 		shell.showEnd('Game ended', '');
 	});
+	// a browser can take a page's graphics away (the computer slept, the graphics driver reset,
+	// too many pages drawing in 3D) and the game cannot make them again: it stops here and says
+	// so, before it draws on what is gone. Restart loads the page afresh; what was saved stays
+	let lost = false;
+	canvas.addEventListener('webglcontextlost', () => {
+		lost = true;
+		scheduler.stop();
+		shell.stop();
+		page.sound().setMuted(true);
+		shell.show();
+		say('');
+		shell.showEnd('Graphics lost', 'The browser took the graphics away from this page, as it can after sleep or a graphics driver reset. Restart to play on: saved games and settings are kept.');
+	});
 	// the screen's rate is the game's where the player chose none. It is measured before the game
 	// starts; a page out of sight shows no pictures, so then it comes when the page is seen
 	const measured = displayHz().then(glue.set_display_hz);
@@ -88,8 +101,10 @@ async function play() {
 	// the game opens with its movies, and the browser lets them be heard only after a click or
 	// a key: it starts then. (Listening for the game's input only after that keeps the click
 	// from skipping the first movie)
+	if (lost) return;
 	say('Click to play', 'ready');
 	await pressed();
+	if (lost) return;
 	shell.show();
 	shell.start();
 	events(glue, scheduler, sizer);
