@@ -69,6 +69,11 @@ list carries each file's size and time, so publish again when the data changes. 
 of the computer that builds in the paths Rust writes into the program, and a site that still names one is
 refused.
 
+GitHub Pages is deployed by `.github/workflows/pages.yml` (the repository's Pages source is "GitHub
+Actions"), only when a push to `wasm-port` changes `docs/`: other pushes leave the site's files as
+browsers have them. A push that changes only the workflow does not deploy (run it by hand), and a
+commit that changes `docs/` must not say `[skip ci]`. After a very large push, check that it ran.
+
 ## Smaller movies
 
 `node wasm/tools/movies.mjs --data <folder holding FCopLAPD and Video>` makes H.264 copies of the game's
