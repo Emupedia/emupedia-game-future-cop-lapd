@@ -25,7 +25,8 @@ pub fn passes() -> u32 {
 }
 
 /// Switch an effect while the game runs: 0 ambient occlusion, 1 dynamic lights, 2 heat shimmer,
-/// 3 bloom, 4 shadows (0 off, 1 screen-space, 2 shadow map), 5 lit smoke.
+/// 3 bloom, 4 shadows (0 off, 1 screen-space, 2 shadow map), 5 lit smoke, 6 the highlight of
+/// what a press can work on.
 #[wasm_bindgen]
 pub fn set_effect(which: u32, value: u32) {
     use platform::shadows::Mode;
@@ -39,8 +40,33 @@ pub fn set_effect(which: u32, value: u32) {
             2 => Mode::Map,
             _ => Mode::Off,
         }),
-        _ => platform::lights::set_smoke(value != 0),
+        5 => platform::lights::set_smoke(value != 0),
+        _ => platform::highlight::set_enabled(value != 0),
     }
+}
+
+/// The robot, what a press can work on, and what is lit (`platform::highlight::report`).
+#[wasm_bindgen]
+pub fn highlights() -> String {
+    platform::highlight::report()
+}
+
+/// Take press spots to have nothing standing at them (`platform::highlight::BARE`).
+#[wasm_bindgen]
+pub fn bare_spots(on: bool) {
+    platform::highlight::BARE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Player 1's robot made whole again.
+#[wasm_bindgen]
+pub fn heal() {
+    platform::highlight::heal()
+}
+
+/// Player 1's robot put somewhere, turned to `yaw` (4096 a turn).
+#[wasm_bindgen]
+pub fn place(x: i32, y: i32, z: i32, yaw: u16) {
+    platform::highlight::place(x, y, z, yaw)
 }
 
 #[wasm_bindgen]

@@ -14,8 +14,8 @@
    the renderer; the shader brightens them.
 4. **Setting:** the box in Preferences.
 5. **Floor tiles** under a box or trigger with nothing to light.
-6. **Check** (`wasm/test/highlight.mjs`): one of each kind lit with the setting on, unlit with it
-   off; then all the other checks.
+6. **Check** (`wasm/test/highlight.mjs`): a turret, a lift, a console, a beacon and a floor spot
+   lit with the setting on, unlit with it off; then all the other checks. Done 2026-12-27.
 
 ## Review focus
 

@@ -52,7 +52,7 @@ const CAMERA_LABEL: u32 = 1063;
 const TRANSFORM_Y: i32 = 224;
 /// Track checkbox IDs fit within the dialog's reserved range for our controls.
 const MENU_MUSIC_FIRST: u32 = FIRST_OURS + 48;
-const MENU_MUSIC_LIMIT: usize = (FIRST_OURS + 0x100 - MENU_MUSIC_FIRST) as usize;
+const MENU_MUSIC_LIMIT: usize = (HIGHLIGHT - MENU_MUSIC_FIRST) as usize;
 /// Its gamma slider (shown with Glide); the game reads it only when Glide starts.
 const GAMMA: u32 = 1118;
 /// The game's gamma: slider position * [GAMMA_SCALE] - [GAMMA_BASE] (doubles, as 0x43a540).
@@ -184,6 +184,9 @@ const GLYPH_STYLE: u32 = FIRST_OURS + 42;
 pub const GAMEPAD_SECONDARY: u32 = FIRST_OURS + 44;
 /// Preferences: skip the logo and intro videos at the start (`dshow::skip_intro`).
 const SKIP_INTRO: u32 = FIRST_OURS + 43;
+/// Preferences: light what a press of Action would work on (`highlight.rs`); the last of our
+/// numbers, above the menu music's.
+const HIGHLIGHT: u32 = FIRST_OURS + 0xff;
 /// The Controller dialog's "Player1" / "Player2 " titles.
 const PLAYER_TITLES: [u32; 2] = [1025, 1154];
 
@@ -509,6 +512,8 @@ pub fn adjust(template: u32, t: &mut Template) {
             }
             t.rect[3] += 15;
             t.items.push(Item { class: Class::Button, id: SKIP_INTRO, text: "Skip Intro Videos".into(), style: VISIBLE | TABSTOP | 3, ex_style: 0, rect: [7, y + 2, 120, 9] });
+            // above it, in the left column's free rows
+            t.items.push(Item { class: Class::Button, id: HIGHLIGHT, text: "Highlight Interactables".into(), style: VISIBLE | TABSTOP | 3, ex_style: 0, rect: [7, y - 10, 130, 9] });
         }
         // what a page cannot do, or would work against its bar: fullscreen and V-Sync, a size
         // of its own (the bar's Scale) and the choice of renderer (the 3D one is used)
@@ -686,6 +691,9 @@ pub fn init(d: &mut Dialog) {
         }
         if let Some(c) = d.control(SKIP_INTRO) {
             c.check = crate::platform::dshow::skip_intro() as u32;
+        }
+        if let Some(c) = d.control(HIGHLIGHT) {
+            c.check = crate::platform::highlight::enabled() as u32;
         }
         let fps = crate::platform::fps::chosen();
         if let Some(c) = d.control(FRAME_RATE) {
@@ -903,6 +911,9 @@ pub fn ok(d: &mut Dialog) {
         }
         if let Some(on) = d.control(SKIP_INTRO).map(|c| c.check != 0) {
             crate::platform::dshow::set_skip_intro(on);
+        }
+        if let Some(on) = d.control(HIGHLIGHT).map(|c| c.check != 0) {
+            crate::platform::highlight::set_enabled(on);
         }
         if let Some(on) = d.control(VSYNC).map(|c| c.check != 0) {
             crate::platform::fps::set_vsync(on);

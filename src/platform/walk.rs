@@ -198,6 +198,9 @@ fn walk(m: &Memory, s: u32, list: u32, full: bool) {
     // models' turned-away faces and the ring's records only cast shadows (`shadows.rs`)
     let extra = super::shadows::has_cast();
     let mut cast_only = 0;
+    // the records of what a press of Action would work on are lit (`highlight.rs`)
+    let lit = super::highlight::any_drawn();
+    let mut shining = false;
     loop {
         'record: {
             let t = m.rd8(r + 4);
@@ -210,6 +213,10 @@ fn walk(m: &Memory, s: u32, list: u32, full: bool) {
                     cast_only = k;
                     glide::set_cast_only(k);
                 }
+            }
+            if lit && super::highlight::covers(r) != shining {
+                shining = !shining;
+                glide::set_highlight(shining);
             }
             let n = (t & 7) as u32;
             if n != 0 {
@@ -481,6 +488,9 @@ fn walk(m: &Memory, s: u32, list: u32, full: bool) {
     }
     if cast_only != 0 {
         glide::set_cast_only(0);
+    }
+    if shining {
+        glide::set_highlight(false);
     }
     m.wr32(s + COLOR, color);
     m.wr32(s + AMODE, amode);

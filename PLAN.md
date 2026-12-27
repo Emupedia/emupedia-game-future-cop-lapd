@@ -88,6 +88,8 @@ Next:
 - [x] "Widescreen" box in Preferences (3DFX Options, `dialog/extend.rs`): REG_DWORD
       `Widescreen` in the game's key (default on), applies at OK
 - [x] Widescreen checked by the user: split screen, fullscreen, fast movement (2026-10-26)
+- [ ] Highlight of what the Action button would work on (`highlight.rs`, 2026-12-27; "Highlight
+  Interactables" in Preferences; checked in the browser, to be checked by the user natively)
 - [ ] PlayStation look in Glide (`light.rs`, 2026-11-04; to be checked by the user):
   - Texture Coloring: light above the texture's own brightness (byte 0x80 = 1.0, up to
     2.0: lamps, flashes) as the software renderer and the PlayStation show it; the game's

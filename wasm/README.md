@@ -82,6 +82,7 @@ FCOP_DATA=<game folder> node wasm/test/menu.mjs       # the menu, in a hidden, m
 FCOP_DATA=<game folder> node wasm/test/saves.mjs      # a saved game and the settings are there on the next visit
 FCOP_DATA=<game folder> node wasm/test/shell.mjs      # the shell's bar and panel around the game
 FCOP_DATA=<game folder> node wasm/test/effects.mjs    # each graphics effect of Advanced Graphics, in a mission
+FCOP_DATA=<game folder> node wasm/test/highlight.mjs  # what the Action button would work on is lit
 node wasm/test/saved-data.mjs                         # export and import, the plain logic (made-up data)
 node wasm/test/game-keys.mjs                          # the bar's keys over the game's bindings (made-up data)
 ```

@@ -35,6 +35,7 @@ pub mod gpu;
 pub mod hd;
 pub mod anim;
 pub mod heat;
+pub mod highlight;
 pub mod kernel32;
 pub mod light;
 pub mod lights;
@@ -834,7 +835,7 @@ pub const HOOKS: &[(crate::ver::Us, crate::rt::Hook)] = &[
     (fps::RENDER_START, fps::render_start),
     (fps::RENDER_END, fps::render_end),
     (fps::UNPAUSED, fps::unpaused),
-    (anim::MODEL_DRAW, anim::model_draw),
+    (anim::MODEL_DRAW, highlight::model_draw),
     (anim::PART_MATRIX, anim::part_matrix),
     (cheats::FRAME_WAIT, cheats::frame_wait),
     (savestate::MISSION_LOOP, savestate::mission_loop),
@@ -860,6 +861,11 @@ pub const HOOKS: &[(crate::ver::Us, crate::rt::Hook)] = &[
     (gamepad::BINDING_DOWN, gamepad::binding_down),
     (gamepad::SAVE_CONTROLS, gamepad::save_controls),
     (transform::READ_CONTROLS, transform::read_controls),
+    (highlight::CLAIM_HANDLER, highlight::claim),
+    (highlight::TRIGGER_HANDLER, highlight::trigger),
+    (highlight::MECHANISM_HANDLER, highlight::mechanism),
+    (highlight::LIFT_UPDATE, highlight::lift),
+    (highlight::BOX_TOUCH, highlight::box_touch),
     (transform::CONTROLS_DEFAULT, transform::controls_default),
     (autosave::RESET_PROGRESS, autosave::reset_progress),
     (autosave::MISSION_PROGRESS, autosave::mission_progress),

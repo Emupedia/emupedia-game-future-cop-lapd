@@ -54,6 +54,7 @@ pub fn block_vertices(c: &mut Cpu) {
     match mode() {
         Mode::Game => call_original(c, BLOCK_VERTICES.at()),
         Mode::Rust => {
+            super::highlight::terrain_block(pos);
             project_block(m, sect, vbuf, read3(m, pos), mask, view, true);
             // as its ret leaves it
             c.r[ESP] = sp + 4;
@@ -492,7 +493,12 @@ fn tiles(m: &Memory, sect: u32, vbuf: u32, ca: i32, cb: i32, gofs: u32, ring: u1
             }
         };
         if (draw || cast) && (ring == 0 || ring & 1 << local != 0) {
+            let end = m.rd32(LIST_END.at());
             tile(m, vbuf + 24 * (cell + (cell >> 4)), t, sect, cell, cast, !draw || ring != 0);
+            // a floor tile (not a wall) made a record to draw: lit under a lit area
+            if kind == 0 && ring == 0 && m.rd32(LIST_END.at()) != end {
+                super::highlight::floor_tile(cell, end);
+            }
         }
         if c >= 16 {
             break;

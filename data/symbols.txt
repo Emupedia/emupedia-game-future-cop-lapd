@@ -86,6 +86,17 @@
 0x42f170  area_damage             (&position, damage, radius, source actor): message 9 to every actor within the radius (XZ distance dx + dz - min / 2), as the PS1's 0x80041180; hooked: Advanced Rumble
 0x433d00  actor_event?            (id, actor)
 
+0x4465c0  button_state            (control bits, &{mask, state}): state 0 just pressed, 3 held, 1 just let go, 2 up; robot data +0x34 Change Target, +0x3c Action (so data +0x40 == 0: a fresh press), +0x4c
+0x41bc60  claimable_handler       (msg, actor, other, ...) object types 6, 8, 30, 33, 36; 10 = touched: kind 36 goes to claim; hooked: highlight.rs
+0x41c920  claim                   (turret, actor) a claim: not yet claimed (+0xfe), team +0xf6 / +0xf7, a fresh Action press (player data +0x40 == 0), in range (+0xfc)
+0x41f4c0  trigger_handler         (msg, ...) types 14, 38: at a touch, flags +0xa0 (4 needs a press, 0x10 off), filter +0xa1 / +0xa2; hooked: highlight.rs
+0x41ebb0  mechanism_handler       (msg, ...) type 32: at a touch in state +0xbd 0 or 2 (2 needs a press), filter +0xbc / +0xba; hooked: highlight.rs
+0x41e5e0  trigger_filter          (mode, value, actor, needs a press): whether the actor is what a trigger waits for
+0x430500  lift_update             (lift, dt) type 10: floors +0xa0, flags +0xc6, pause +0xc4, wait +0xc0 (> 0 moves by itself, 0 waits for a press by the robot whose +0xc4 is the lift); hooked: highlight.rs
+0x41ff10  script_boxes            each frame: the boxes of list 0x4a05ac against the players or their actor (+0x12); a triggered box is removed unless flag 2
+0x420150  script_box_touch        (box, actor): box centre +0/+2/+4 << 8, half sizes +0xc/+0xe/+0x10 << 4, flags +0x14 (4: the player needs a fresh press); hooked: highlight.rs
+0x4545d0  terrain_height          (&position, layer): block x >> 17, z >> 17 of the map [0x4a31ac] (index x * [map+4] + z, cells from +0x24), tile (x >> 13 & 15) * 16 + (z >> 13 & 15)
+
 ## Effects and objects
 0x42d6d0  world_update?           (dt) effects and object lists
 0x43d310  effects_update          (dt) every effect in the list at effects

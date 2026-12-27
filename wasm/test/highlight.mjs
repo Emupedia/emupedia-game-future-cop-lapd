@@ -1,0 +1,182 @@
+// What a press of Action would work on is lit (Preferences, "Highlight Interactables"), in a
+// browser: a turret to claim, a lift, a console, a beacon and the floor of a spot, each with the
+// robot put before it; unlit with the setting off (the turret also with the robot turned away),
+// and the box in Preferences switches it.
+//   node wasm/test/highlight.mjs     (after: node wasm/build.mjs --test)
+// FCOP_DATA names your game data (a folder holding FCopLAPD and Video); CHROME the browser.
+// SHOTS=<folder> also saves the pictures compared.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { launch } from './cdp.mjs';
+import { begin, skipMovies } from './game.mjs';
+
+const data = process.env.FCOP_DATA;
+if (!data) {
+	console.error('set FCOP_DATA to your game data folder');
+	process.exit(2);
+}
+const HIGHLIGHT = 6; // `set_effect`
+const ACTOR = { lift: 10, prop: 11, turret: 36 };
+
+const server = spawn(process.execPath, [fileURLToPath(new URL('../tools/serve.mjs', import.meta.url)), '--data', data, '--port', '0'], { stdio: ['ignore', 'pipe', 'inherit'] });
+const url = await new Promise((resolve) => server.stdout.once('data', (line) => resolve(String(line).trim())));
+const browser = await launch();
+
+/** A mission started from the main menu: `map` picks Precinct Assault (no briefing). */
+async function mission(page, map) {
+	await page.open(url);
+	await begin(page);
+	await skipMovies(page);
+	await page.sleep(12_000);
+	if (map) {
+		await page.click(506, 47); // "map": Precinct Assault
+		await page.sleep(1000);
+	}
+	await page.click(484, 303); // START
+	for (let k = 0; ; k++) {
+		assert(k < 90, 'the mission starts');
+		await page.sleep(1000);
+		if (await page.evaluate('fcop.video()')) await page.key('Space', 32, ' ');
+		else if (await page.evaluate('fcop.depth()')) break;
+	}
+	await page.sleep(4000);
+}
+
+const report = async (page) => JSON.parse(await page.evaluate('fcop.highlights()'));
+
+/** The robot put `back` units short of (x, y, z), facing it (or turned `away`). */
+async function stand(page, [x, y, z], back, yaw, away = false) {
+	const a = (yaw * Math.PI * 2) / 4096;
+	await page.evaluate('fcop.heal()');
+	await page.evaluate(`fcop.place(${Math.round(x - Math.sin(a) * back)}, ${y}, ${Math.round(z - Math.cos(a) * back)}, ${away ? (yaw + 2048) % 4096 : yaw})`);
+	await page.sleep(1200);
+}
+
+/** Lit things near (x, z). */
+const near = (r, [x, , z]) => r.lit.filter((l) => Math.abs(l.at[0] - x) < 16384 && Math.abs(l.at[2] - z) < 16384);
+
+/** How many pixels around the robot (the middle of the picture, where what can be used stands:
+ *  guns firing elsewhere do not count) got brighter from one screenshot to the other. */
+function brighter(page, from, to) {
+	return page.evaluate(`(async () => {
+		const read = async (picture) => {
+			const img = new Image();
+			img.src = 'data:image/png;base64,' + picture;
+			await img.decode();
+			const g = new OffscreenCanvas(img.width, img.height).getContext('2d');
+			g.drawImage(img, 0, 0);
+			return g.getImageData(320, 280, 640, 540).data;
+		};
+		const a = await read('${from}'), b = await read('${to}');
+		let n = 0;
+		for (let i = 0; i < a.length; i += 4)
+			if (3 * (b[i] - a[i]) + 6 * (b[i + 1] - a[i + 1]) + (b[i + 2] - a[i + 2]) > 80) n++;
+		return n;
+	})()`);
+}
+
+/** `spot` lights a thing of kind `kind` (none: the floor), shown in the picture, only while the
+ *  robot faces it (`turning`: facing counts) and the setting is on. */
+async function lights(page, name, spot, kind, back, turning) {
+	const shot = async (what) => {
+		await page.evaluate('fcop.heal()');
+		const picture = await page.screenshot();
+		if (process.env.SHOTS) await writeFile(join(process.env.SHOTS, `${name}-${what}.png`), Buffer.from(picture, 'base64'));
+		return picture;
+	};
+	let yaw;
+	let found = [];
+	for (yaw of [0, 1024, 2048, 3072]) {
+		await stand(page, spot, back, yaw);
+		found = near(await report(page), spot);
+		if (found.length) break;
+	}
+	assert(found.length, `${name}: lit (${JSON.stringify(await report(page))})`);
+	assert(found.some((l) => (kind ? l.actor === kind : l.floor)), `${name}: the right thing is lit: ${JSON.stringify(found)}`);
+	assert((await report(page)).drawn > 0, `${name}: its drawing is marked`);
+
+	await page.evaluate(`fcop.effect(${HIGHLIGHT}, 0)`);
+	await page.sleep(500);
+	assert.equal((await report(page)).lit.length, 0, `${name}: nothing lit with the setting off`);
+	// (the camera settles after the robot is moved: wait for a picture that holds still)
+	let first = await shot('off-1');
+	await page.sleep(400);
+	let off = await shot('off-2');
+	for (let k = 0; k < 20 && (await brighter(page, first, off)) > 2000; k++) {
+		first = off;
+		await page.sleep(400);
+		off = await shot('off-2');
+	}
+	await page.evaluate(`fcop.effect(${HIGHLIGHT}, 1)`);
+	await page.sleep(700);
+	const still = await brighter(page, first, off);
+	// (the light pulses: the brightest of a few moments)
+	let changed = 0;
+	for (let k = 0; k < 3; k++) {
+		changed = Math.max(changed, await brighter(page, off, await shot('on')));
+		await page.sleep(350);
+	}
+	assert(near(await report(page), spot).length, `${name}: the robot is still there: ${JSON.stringify(await report(page))}`);
+	console.log(`${name}: ${changed} pixels brighter (${still} by themselves)`);
+	assert(changed > 2 * still + 1500, `${name}: brighter with the setting on`);
+
+	if (turning) {
+		await stand(page, spot, back, yaw, true);
+		assert.deepEqual(near(await report(page), spot), [], `${name}: dark with the robot turned away`);
+	}
+}
+
+try {
+	const page = await browser.page();
+	await page.resize(1280, 960);
+
+	// the box in Preferences: there, on, and "Ok" keeps what it is set to
+	const HIGHLIGHT_BOX = 0x7e00 + 0xff;
+	const kept = () => page.evaluate(`(() => { const k = Object.keys(localStorage).find((k) => k.toLowerCase().endsWith('/registry.txt')); return k ? atob(localStorage.getItem(k)) : ''; })()`);
+	await page.open(url);
+	await begin(page);
+	await skipMovies(page);
+	await page.sleep(12_000);
+	await page.click(158, 244); // "Preferences"
+	await page.until('fcop.dialog()', 10_000);
+	assert(await page.evaluate(`fcop.has(101, ${HIGHLIGHT_BOX})`), 'the box is in Preferences');
+	await page.sleep(500);
+	await page.click(150, 383); // "Highlight Interactables"
+	await page.sleep(500);
+	await page.click(160, 428); // "Ok"
+	await page.until('!fcop.dialog()', 10_000);
+	await page.sleep(1000);
+	assert.match(await kept(), /HighlightInteractables = dword:00000000/, 'switched off, and kept');
+	await page.evaluate(`fcop.effect(${HIGHLIGHT}, 1)`);
+
+	// Precinct Assault: a turret to claim, a lift, a console at the base
+	await mission(page, true);
+	const things = (await report(page)).things;
+	const turret = things.find((t) => t.what === 'turret' && t.note.startsWith('0/'));
+	const lift = things.find((t) => t.what === 'lift');
+	const console_box = things.find((t) => t.what === 'box' && t.note.endsWith('true'));
+	assert(turret && lift && console_box, `things to test: ${JSON.stringify(things)}`);
+	await lights(page, 'console', console_box.at, ACTOR.prop, 0, false);
+	await lights(page, 'lift', lift.at, ACTOR.lift, 0, false);
+	await lights(page, 'turret', turret.at, ACTOR.turret, 9000, true);
+	assert.deepEqual(page.errors, [], 'no errors');
+
+	// Crime War's first mission: the beacon before a one-time spot
+	await mission(page, false);
+	const beacon = (await report(page)).things.find((t) => t.what === 'box' && t.note.startsWith('4/'));
+	assert(beacon, 'a one-time spot in the first mission');
+	await lights(page, 'beacon', beacon.at, 30, 0, false);
+	assert.deepEqual(page.errors, [], 'no errors');
+
+	// the same spot with nothing at it: the floor under it
+	await page.evaluate('fcop.bareSpots(true)');
+	await lights(page, 'floor', beacon.at, null, 0, false);
+	assert.deepEqual(page.errors, [], 'no errors');
+	console.log('highlight: ok');
+} finally {
+	await browser.close();
+	server.kill();
+}

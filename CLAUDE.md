@@ -567,6 +567,16 @@ derived from the EXE** (translated code, extracted data). `game_files/` is git-i
   then x y z pad i16) blended into our guest memory at 0x7e000000
   (`anim::SCRATCH`), the frame's table entries pointed there while drawn. M2C has only parts.
   Another model in the record or a record not drawn in the last frames: no blend.
+- `highlight.rs`: a soft, pulsing light on what a press of Action would work on (REG_DWORD
+  `HighlightInteractables`, default on, `FCOP_HIGHLIGHT=0/1`, box in Preferences). The game asks
+  for a fresh press (robot data +0x40 == 0) only in the claim of a turret (kind 36), a lift (10),
+  the script boxes [0x4a05ac], touch triggers (14, 38) and a mechanism (32); hooks on those watch
+  (never change them) whether the other conditions hold for a local player, and facing (60
+  degrees, or right over it). Lit: the thing; for a box or trigger the lift, prop (11) or beacon
+  (30) with a model at it, else the floor tiles under it. `model_draw` notes a lit thing's display
+  list records (terrain tiles too), `walk.rs` tells `glide`, whose shader brightens them.
+  Only with Glide in precise mode. Actors exist only near the player, so the prop is looked for
+  when the touch happens.
 - `fps.rs`: the mission frame rate. The game's logic stays at its 8 ticks a frame (clock:
   1/300 s ticks from QPC, 0x4130c0; mission loop 0x406820, frame 0x407360): it computes
   (rate * ticks) >> 8 in many places, and shorter frames broke hits, effects, hovering...

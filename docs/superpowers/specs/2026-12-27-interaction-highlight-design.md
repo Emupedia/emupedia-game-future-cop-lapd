@@ -26,8 +26,9 @@ faces:
   would do something (a turret not yet claimed and open to the player's team, a lift at rest).
 - **Facing:** within 60 degrees either side of the robot's heading. Standing on a lift, or right
   over the thing, counts whichever way it faces.
-- **What lights up:** the thing itself. For a box or trigger, the lift or prop with a model at it;
-  where there is none, the floor tiles under it.
+- **What lights up:** the thing itself. For a box or trigger, the lift, prop or beacon with a model
+  at it; where there is none, the floor tiles under it. (In the missions visited, every
+  spot had one.)
 - **Look:** a soft brightening, pulsing slowly (about 1.2 s).
 - **Setting:** "Highlight Interactables" in Preferences (REG_DWORD `HighlightInteractables`,
   default on; `FCOP_HIGHLIGHT=0/1`), on the desktop and in the browser. Only the 3D renderer

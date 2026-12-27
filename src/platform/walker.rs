@@ -213,6 +213,7 @@ pub fn draw_glide(c: &mut Cpu) {
     // the list is made anew for the next picture
     super::shadows::forget_faces();
     super::terrain::forget_records();
+    super::highlight::forget_drawn();
     if let (Some(e), Some(v)) = (entry, saved) {
         m.wr32(e, v);
     }
