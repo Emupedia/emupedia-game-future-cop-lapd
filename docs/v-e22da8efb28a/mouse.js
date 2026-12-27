@@ -7,9 +7,9 @@
 const BUTTONS = [0, 2, 1, 3, 4];
 
 /**
- * canvas: the game's. game: the runtime (input_move, input_motion, input_button). cursor:
- * { hidden(), movie(), whenChanged(handler) }, whether the game hides the pointer (missions and
- * movies) and word when that changes.
+ * canvas: the game's. game: the runtime (input_move, input_motion, input_button, shell_state).
+ * cursor: { hidden(), movie(), whenChanged(handler) }, whether the game hides the pointer
+ * (missions and movies) and word when that changes.
  */
 export function mouse(canvas, game, cursor) {
 	const doc = canvas.ownerDocument;
@@ -21,6 +21,8 @@ export function mouse(canvas, game, cursor) {
 	const captured = () => doc.pointerLockElement === canvas;
 	const within = (value, size) => Math.min(Math.max(value, 0), size - 1);
 	const middle = () => [canvas.width / 2, canvas.height / 2];
+	// "Use Mouse" (the game's Mouse screen, the bar's "Steer with"): on until switched off
+	const used = () => JSON.parse(game.shell_state() || '{}').useMouse !== false;
 
 	function draw() {
 		pointer.hidden = !captured() || cursor.hidden();
@@ -61,7 +63,7 @@ export function mouse(canvas, game, cursor) {
 	// a click on a mission captures the mouse, as the game keeps it on a computer (the bar's
 	// "Capture mouse on click", off, holds this back: the shell's capture.js)
 	canvas.addEventListener('pointerdown', (event) => {
-		if (event.pointerType !== 'mouse' || captured() || !cursor.hidden() || cursor.movie()) return;
+		if (event.pointerType !== 'mouse' || captured() || !cursor.hidden() || cursor.movie() || !used()) return;
 		Promise.resolve(canvas.requestPointerLock()).catch(() => {}); // (refused just after one was left: the next click)
 	});
 	doc.addEventListener('pointerlockchange', () => {

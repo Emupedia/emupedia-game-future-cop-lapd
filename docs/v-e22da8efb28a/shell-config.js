@@ -50,6 +50,46 @@ const frameRate = (glue) => ({
 	set: (value) => glue.shell_frame_rate(value === 'display' ? undefined : Number(value)),
 });
 
+// whether a mission uses the mouse, as the other ports' "Steer with" (the game's Mouse screen has
+// it as "Use Mouse"); a change is made at once, no restart (data-game)
+const STEER = `<label class="pick" title="How you play a mission: with the mouse beside the keys (it turns you, and its buttons do actions), or with the keys alone. A change is made at once. The game's Preferences has it too (Mouse, Use Mouse).">
+	<span>Steer with</span>
+	<select id="control" aria-label="Steer with" data-game="1">
+		<option value="0" data-help="The keyboard alone: the mouse neither turns you nor does an action in a mission. The menus keep it.">Keyboard</option>
+		<option value="1" data-help="The mouse beside the keys: moving it turns you, and its buttons do what is set under Redefine mouse buttons. The default.">Mouse</option>
+	</select>
+</label>`;
+
+/** "Steer with" told to the game as it is chosen. */
+function offerSteering(glue) {
+	const select = document.getElementById('control');
+	select?.addEventListener('change', () => glue.shell_use_mouse(select.value === '1'));
+}
+
+// what draws the game: the shell shows a fixed name, this game has two (the game's own numbers)
+const RENDERERS = [
+	{ value: 'software', number: 0, label: 'Software', help: "The game's own renderer, as in 1998: drawn by the processor at the game's resolution." },
+	{ value: 'webgl', number: 1, label: 'WebGL 2', help: "The game's 3D renderer on the graphics card: sharp at any size, widescreen and the new effects. The default." },
+];
+
+/** The shell's Renderer row, made a choice. It takes over at once, in a mission too. */
+function offerRenderers(glue) {
+	const select = document.getElementById('renderer');
+	if (!select) return;
+	select.replaceChildren(
+		...RENDERERS.map(({ value, label, help }) => {
+			const option = new Option(label, value);
+			option.dataset.help = help;
+			return option;
+		}),
+	);
+	select.disabled = false;
+	delete select.dataset.readonly;
+	const label = select.closest('label');
+	if (label) label.title = 'What draws the game. It takes over at once, in a mission too. Preferences has it as well.';
+	select.addEventListener('change', () => glue.shell_renderer(RENDERERS.find((r) => r.value === select.value).number));
+}
+
 /** The shell's Frame rate choice kept equal to the game's, which is the truth (it can be changed in
  * Preferences too). Once the game has started, its choices are given to it (Scale among them). */
 export function followGame(shell, glue) {
@@ -61,7 +101,21 @@ export function followGame(shell, glue) {
 		if (!applied) {
 			shell.prefs.set('framerate', rate);
 			shell.picture.apply();
+			offerRenderers(glue);
+			offerSteering(glue);
 			applied = true;
+		}
+		const control = document.getElementById('control');
+		const steering = s.useMouse ? '1' : '0';
+		if (control && control.value !== steering) {
+			control.value = steering;
+			control.dispatchEvent(new Event('refresh', { bubbles: true }));
+		}
+		const renderer = document.getElementById('renderer');
+		const drawing = RENDERERS[s.renderer].value;
+		if (renderer && renderer.value !== drawing) {
+			renderer.value = drawing;
+			renderer.dispatchEvent(new Event('refresh', { bubbles: true }));
 		}
 		const select = document.getElementById('smooth');
 		if (select && select.value !== rate) {
@@ -90,6 +144,7 @@ async function forgetEverything(files) {
 }
 
 const ABOUT = `<section class="about-block" data-about="game">
+	<img class="about-logo" src="logo.png" width="88" height="88" alt="Future Cop: L.A.P.D.">
 	<h3>Future Cop: L.A.P.D.</h3>
 	<p>A game published by Electronic Arts in 1998: you fight for Los Angeles in a police machine that walks or hovers.</p>
 	<p>This page runs the native Rust port of the game, built for the browser. The saved games and settings stay in this browser.</p>
@@ -101,7 +156,7 @@ const ABOUT = `<section class="about-block" data-about="game">
 const mouseRows = (glue) => (d) => {
 	const s = gameState(glue);
 	if (!s) return;
-	d.push({ kind: 'range', label: 'Mouse turning', min: 0, max: 300, step: 25, get: () => gameState(glue)?.mouseTurn ?? s.mouseTurn, set: (value) => glue.shell_mouse_turn(value), fmt: (v) => (Number(v) ? `${v}%` : 'Off'), help: "How far a mission turns you as the captured mouse moves to the side; Off leaves turning to the keys. The game's Preferences has it too (Mouse Turning)." });
+	d.push({ kind: 'range', label: 'Mouse turning', min: 0, max: 300, step: 25, get: () => gameState(glue)?.mouseTurn ?? s.mouseTurn, set: (value) => glue.shell_mouse_turn(value), fmt: (v) => (Number(v) ? `${v}%` : 'Off'), help: "How far a mission turns you as the captured mouse moves to the side; Off leaves turning to the keys. The game's Preferences has it too (Mouse, Mouse Turning)." });
 };
 
 const howToMore = (kit) =>
@@ -119,6 +174,7 @@ export function shellOptions({ canvas, glue, sizer, files, refresh }) {
 		keys: createGameKeys({
 			state: () => gameState(glue),
 			bind: (player, action, key) => glue.shell_bind(player, action, key),
+			bindMouse: (button, action) => glue.shell_mouse_bind(button, action),
 			// (the game takes its default keys at its next message pump: the panel then)
 			reset: () => {
 				glue.shell_reset_keys();
@@ -131,7 +187,7 @@ export function shellOptions({ canvas, glue, sizer, files, refresh }) {
 		aspect: true,
 		capture: true, // (Capture mouse: the page keeps its own pointer while the browser holds the mouse, mouse.js)
 		frames: () => glue.frames(),
-		stage: { label: 'Future Cop', about: ABOUT },
+		stage: { label: 'Future Cop', about: ABOUT, model: STEER },
 		bar: {
 			about: { label: 'About Future Cop', help: 'The game: what it is, who made it, and what this page runs.' },
 			texts: { askLeave: ASK_LEAVE },
