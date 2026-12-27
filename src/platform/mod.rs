@@ -49,8 +49,8 @@ pub mod record;
 pub mod rumble;
 pub mod sample;
 pub mod savestate;
-/// The running game's settings for the browser's bar.
-#[cfg(any(target_arch = "wasm32", test))]
+/// The running game's settings for the browser's bar. (Built everywhere: its hooks are in
+/// `HOOKS`, which the translator reads natively; on the desktop nothing is ever waiting.)
 pub mod shell;
 pub mod shadows;
 pub mod stats;
@@ -830,6 +830,8 @@ pub const HOOKS: &[(crate::ver::Us, crate::rt::Hook)] = &[
     (dialog::extend::PAGE_LOADERS[2], dialog::extend::load_pages::<2>),
     (sw_raster::POLYGON, sw_raster::polygon),
     (sw_walk::WALKER, sw_walk::walker),
+    (shell::BUTTON_STATE, shell::button_state),
+    (shell::PAUSE_BAR, shell::pause_bar_open),
     (sw_walk::COPY, sw_walk::copy),
     (wide::TERRAIN_VERTEX, wide::terrain_vertex),
     (terrain::BLOCK_VERTICES, terrain::block_vertices),

@@ -11,7 +11,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launch } from './cdp.mjs';
-import { begin, skipMovies, choose, press, pick, preferences, leave } from './game.mjs';
+import { watchFlashes, flashes, begin, skipMovies, choose, press, pick, preferences, leave } from './game.mjs';
 
 const data = process.env.FCOP_DATA;
 if (!data) {
@@ -122,12 +122,12 @@ try {
 		assert(after.mean > 0.75 * playing.mean, `${name}: and as bright as before after it (${after.mean.toFixed(0)} of ${playing.mean.toFixed(0)})`);
 	};
 
-	/** Out of the mission by the pause menu's "Abort Game", to the main menu. */
+	/** Out of the mission by the pause menu's "Quit Mission", to the main menu. */
 	const abort = async () => {
 		await page.key('Escape', 27, 'Escape', 400); // (the software renderer draws ~11 a second)
 		await page.until('fcop.dialog()', 10_000);
 		await page.sleep(800);
-		await press(page, 166, 1137); // "Abort Game"
+		await press(page, 166, 1137); // "Quit Mission"
 		await page.until('fcop.state() === -1', 60_000);
 		await page.sleep(1500);
 	};
@@ -182,9 +182,11 @@ try {
 	};
 	/** Resumed with `renderer` chosen: it draws the same mission, the picture as whole as before. */
 	const resume = async (name, three) => {
+		await watchFlashes(page);
 		await press(page, 166, 1138); // "Resume Game"
 		await page.until('!fcop.dialog()', 10_000);
 		await page.sleep(4000);
+		assert.equal(await flashes(page), 0, `${name}: no flash going back to the game`);
 		await shot(`resumed-${name}`);
 		assert.equal(await depth(), three, `${name}: drawn by the renderer chosen`);
 		const after = await light();
@@ -203,6 +205,25 @@ try {
 	await press(page, 101, 1001); // "Ok"
 	await page.sleep(1200);
 	await resume('software-by-preferences', false);
+	/** `row` chosen on the bar while the mission is being played: it draws with it at once, with no
+	 *  pause menu, and the game goes on. */
+	const inPlay = async (name, row, three, [code, key]) => {
+		await watchFlashes(page);
+		await bar('Video', 'Renderer', row);
+		await page.sleep(4000);
+		assert.equal(await flashes(page), 0, `${name}: no flash while it changes`);
+		await shot(`in-play-${name}`);
+		assert.equal(await page.evaluate('fcop.dialog()'), false, `${name}: no pause menu`);
+		assert.equal(await depth(), three, `${name}: drawn by the renderer chosen, while playing`);
+		const now = await light();
+		assert(now.mean > 15 && now.spread > 60, `${name}: the mission on the screen, textured (light ${now.mean.toFixed(0)}, spread ${now.spread.toFixed(0)})`);
+		const place = () => page.evaluate('Array.from(fcop.player()).join()');
+		const before = await place();
+		await page.key(code, key, code, 800);
+		assert.notEqual(await place(), before, `${name}: and the robot still walks`);
+	};
+	await inPlay('webgl', 'WebGL 2', true, ['ArrowUp', 38]);
+	await inPlay('software', 'Software', false, ['ArrowDown', 40]);
 	await abort();
 	await bar('Video', 'Renderer', 'WebGL 2');
 	await page.until(`atob(localStorage.getItem('fcop-file:FCopLAPD/registry.txt') ?? '').includes('Group = sz:3Dfx')`, 10_000);

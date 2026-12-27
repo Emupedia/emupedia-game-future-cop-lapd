@@ -82,11 +82,11 @@ try {
 	await page.click(506, 47); // "map": Precinct Assault
 	await page.sleep(1000);
 	const assault = await fly('Precinct Assault');
-	// out by the pause menu's "Abort Game"
+	// out by the pause menu's "Quit Mission"
 	await page.key('Escape', 27, 'Escape', 400);
 	await page.until('fcop.dialog()', 10_000);
 	await page.sleep(800);
-	await press(page, 166, 1137); // "Abort Game"
+	await press(page, 166, 1137); // "Quit Mission"
 	await page.until('fcop.state() === -1', 60_000);
 	await page.sleep(1500);
 	await page.click(506, 47); // "map": back to Crime War

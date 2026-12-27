@@ -326,7 +326,9 @@ impl Gl {
         if game_paused() {
             return self.hold_dimmed();
         }
-        if self.held && super::glide::is_open() {
+        // (and after a 3D renderer closed in the pause, until the software one has drawn: the
+        // screen made for it is black till then)
+        if self.held && (super::glide::is_open() || px.windows(2).all(|pair| pair[0] == pair[1])) {
             return;
         }
         self.held = false;
@@ -394,7 +396,8 @@ impl Gl {
             // (drawn as on the screen: upright, its first row at the bottom as a rendered one's)
             gl.uniform_1_i32(u("flip").as_ref(), !words as i32);
             gl.uniform_1_f32(u("gamma").as_ref(), gamma);
-            gl.uniform_1_f32(u("dim").as_ref(), 0.6);
+            // (a pause of our own, to change the renderer, is over in a moment: not darkened)
+            gl.uniform_1_f32(u("dim").as_ref(), if super::shell::switching() { 0.0 } else { 0.6 });
             gl.bind_texture(glow::TEXTURE_2D, Some(tex));
             gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
             gl.uniform_1_f32(u("dim").as_ref(), 0.0);

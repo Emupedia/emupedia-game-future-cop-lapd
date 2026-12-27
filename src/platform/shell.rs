@@ -5,8 +5,9 @@
 //! the game's own dialog for it is open, so that the dialog's "Ok" does not undo it.
 
 use super::{advapi32, dialog, fps, game_dir, gamepad, guest_call, mem, mouse};
-use crate::rt::Cpu;
+use crate::rt::{Cpu, EAX, ESP, call_original};
 use crate::ver::Us;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 /// Effects, music and movie volume (0...127) in the menu's progress, and the game's functions
@@ -24,6 +25,14 @@ const CONTROLS_SAVE: Us = Us(0x417bc0);
 /// The game's state (8 a paused mission, 0 also the menu), and the byte that says the menu is up.
 const GAME_STATE: Us = Us(0x511fb8);
 const MENU_UP: Us = Us(0x499a9c);
+/// The mission loop's reader of the pause key (in 0x407d70, `after_frame`): 0x4465c0(buttons,
+/// state), where state is the key's bit and its phase; phase 0 is "just pressed".
+pub const BUTTON_STATE: Us = Us(0x4465c0);
+const PAUSE_KEY: Us = Us(0x4996e0);
+/// The pause menu (returns 1: leave the mission; else resume).
+pub const PAUSE_BAR: Us = Us(0x4040b0);
+/// Below 0: not a network game.
+const NETWORK_GAME: Us = Us(0x511fa0);
 /// The game's dialogs that hold a copy of what they set.
 const AUDIO: u32 = 152;
 const PREFERENCES: u32 = 101;
@@ -114,6 +123,55 @@ pub fn due(change: &Change, dialog_open: impl Fn(u32) -> bool, idle: bool) -> bo
         Change::MouseTurn(_) | Change::UseMouse(_) => dialog::extend::MOUSE_SCREEN,
         Change::Bind { .. } | Change::ResetKeys | Change::MouseBind { .. } => CONTROLLER,
     })
+}
+
+/// Whether a renderer other than the one in use (`three_d`) is waiting to take over.
+fn other_renderer(pending: &[Change], three_d: bool) -> bool {
+    let chosen = pending.iter().rev().find_map(|change| match *change {
+        Change::Renderer(renderer) => Some(renderer != 0),
+        _ => None,
+    });
+    chosen.is_some_and(|chosen| chosen != three_d)
+}
+
+/// The pause under way is ours, for the renderer alone: no menu, and the game goes on at once.
+static BY_ITSELF: AtomicBool = AtomicBool::new(false);
+
+/// Whether the game is paused by us, to change its renderer.
+pub fn switching() -> bool {
+    BY_ITSELF.load(Ordering::Relaxed)
+}
+
+/// The hook of 0x4465c0. The game closes and opens its renderer only around a pause, so another
+/// one chosen while a mission is played has it pause: the pause key reads as just pressed, the
+/// change is applied at the pause's own message pump, and the menu is passed over
+/// (`pause_bar_open`).
+pub fn button_state(c: &mut Cpu) {
+    let state = mem().rd32(c.r[ESP] + 8);
+    call_original(c, BUTTON_STATE.at());
+    if state != PAUSE_KEY.at() {
+        return;
+    }
+    let m = mem();
+    // (a press of the player's own pauses as ever; a network game's pause would stop the others)
+    let ours = m.rd32(state + 4) != 0
+        && m.rd32(GAME_STATE.at()) == 4
+        && (m.rd32(NETWORK_GAME.at()) as i32) < 0
+        && other_renderer(&lock(&PENDING), dialog::extend::three_d());
+    if ours {
+        m.wr32(state + 4, 0);
+    }
+    BY_ITSELF.store(ours, Ordering::Relaxed);
+}
+
+/// The hook of 0x4040b0: our own pause has no menu, and resumes.
+pub fn pause_bar_open(c: &mut Cpu) {
+    if !switching() {
+        return call_original(c, PAUSE_BAR.at());
+    }
+    apply(c);
+    c.r[EAX] = 0;
+    c.r[ESP] += 4;
 }
 
 /// A change from the page, applied at the game's next pump.
@@ -228,7 +286,7 @@ pub fn state() -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Change, State, bind, due, overlay};
+    use super::{Change, State, bind, due, other_renderer, overlay};
 
     #[test]
     fn a_key_does_one_thing() {
@@ -263,6 +321,16 @@ mod tests {
             assert!(!due(&change, |t| t == crate::platform::dialog::extend::MOUSE_SCREEN, false));
             assert!(due(&change, |t| t == 101, false));
         }
+    }
+
+    #[test]
+    fn another_renderer_chosen_is_waiting() {
+        let pick = Change::Renderer;
+        assert!(other_renderer(&[pick(1)], false), "software in use, WebGL 2 chosen");
+        assert!(other_renderer(&[pick(0), Change::FrameRate(None)], true));
+        assert!(!other_renderer(&[pick(0)], false), "the one in use");
+        assert!(!other_renderer(&[pick(1), pick(0)], false), "chosen and taken back");
+        assert!(!other_renderer(&[Change::FrameRate(None)], false));
     }
 
     #[test]

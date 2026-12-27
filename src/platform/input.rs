@@ -21,6 +21,8 @@ pub enum Input {
     Cheat(usize),
     /// scripted only: a control of the scripted pad (`dinput::CONTROLS`) and its value
     Pad(usize, f32),
+    /// scripted only: the mouse a mission holds went this many counts to the right (`mouse.rs`)
+    Motion(i32),
 }
 
 /// The 4:3 part in the middle of a frame of w x h, where dialogs are shown: x offset and width.

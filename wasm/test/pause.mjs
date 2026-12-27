@@ -1,5 +1,5 @@
 // The pause menu in a browser: "Game Paused" over its buttons, which are one above the other (Resume, Video, Audio,
-// Keyboard, Mouse, Gamepad, Abort), each where it is clicked opening its own screen; in the main menu's style:
+// Keyboard, Mouse, Gamepad, Quit Mission), each where it is clicked opening its own screen; in the main menu's style:
 // without the main menu's handles, and a button gold under the mouse.
 //   node wasm/test/pause.mjs     (after: node wasm/build.mjs --test)
 // FCOP_DATA names your game data (a folder holding FCopLAPD and Video); CHROME the browser.
@@ -10,7 +10,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launch } from './cdp.mjs';
-import { begin, skipMovies, press, spot, PAUSED as BUTTON } from './game.mjs';
+import { watchFlashes, flashes, begin, skipMovies, press, spot, PAUSED as BUTTON } from './game.mjs';
 
 const data = process.env.FCOP_DATA;
 if (!data) {
@@ -79,25 +79,8 @@ try {
 	const SILVER = '(r, g, b) => r > 130 && g > 130 && b > 130 && Math.max(r, g, b) - Math.min(r, g, b) < 40';
 	const GOLD = '(r, g, b) => r > 150 && g > 100 && b < 80 && r > g';
 
-	// the canvas's pictures from one moment on, seen at a column left of where the menu comes:
-	// how many are one flat colour there (black, or the game's own fill): a flash
-	const watch = () => page.evaluate(`(() => {
-		const c = document.getElementById('game');
-		const s = document.createElement('canvas'); s.width = 64; s.height = 48;
-		const g = s.getContext('2d', { willReadFrequently: true });
-		window.__flat = 0;
-		window.__watch = true;
-		const tick = () => {
-			g.drawImage(c, 0, 0, 64, 48);
-			const d = g.getImageData(4, 6, 12, 36).data;
-			const [low, high] = [[255, 255, 255], [0, 0, 0]];
-			for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) (low[k] = Math.min(low[k], d[i + k])), (high[k] = Math.max(high[k], d[i + k]));
-			if (high.every((h, k) => h - low[k] < 6)) __flat++;
-			if (window.__watch) requestAnimationFrame(tick);
-		};
-		tick();
-	})()`);
-	const flat = () => page.evaluate('((window.__watch = false), __flat)');
+	const watch = () => watchFlashes(page);
+	const flat = () => flashes(page);
 	/** The brightness of the pictures left part, a number a point. */
 	const lights = async () =>
 		page.evaluate(`(async () => {
@@ -125,6 +108,8 @@ try {
 	await shot('menu');
 	const paused = against(playing, await lights());
 	const heading = await has(166, PAUSED);
+	// (the game writes its own button texts when the menu opens: "Abort Game")
+	assert.equal(await page.evaluate(`fcop.controlText(166, ${BUTTON.abort})`), 'Quit Mission', 'the button that leaves the mission says so');
 	const handles = await count([196, 150, 236, 330], SILVER);
 	// (no bright edge along the plate's top and left)
 	const bevel = await count([0, 0, 640, 480], '(r, g, b) => Math.abs(r - 43) < 3 && Math.abs(g - 74) < 3 && Math.abs(b - 154) < 3');
@@ -147,13 +132,13 @@ try {
 	await page.sleep(1000);
 	const leaving = await flat();
 	const resumed = against(playing, await lights());
-	// Abort: back to the menu, with nothing of the mission
+	// Quit Mission: back to the menu, with nothing of the mission
 	await page.sleep(1000);
 	await pause();
 	await press(page, 166, BUTTON.abort);
 	await page.sleep(3000);
 	await shot('aborted');
-	assert(!(await has(101, SHOW_FPS)) && !(await has(113, 1027)), 'no screen of the pause menu after Abort');
+	assert(!(await has(101, SHOW_FPS)) && !(await has(113, 1027)), 'no screen of the pause menu after Quit Mission');
 	assert(heading, 'the menu says that the game is paused');
 	assert.equal(entering, 0, 'no flash going into the pause menu');
 	assert.equal(leaving, 0, 'no flash going back to the game');

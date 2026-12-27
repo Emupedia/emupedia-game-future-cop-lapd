@@ -72,7 +72,7 @@ const RENDERERS = [
 	{ value: 'webgl', number: 1, label: 'WebGL 2', help: "The game's 3D renderer on the graphics card: sharp at any size, widescreen and the new effects. The default." },
 ];
 
-/** The shell's Renderer row, made a choice. It takes over in the main menu, as Preferences'. */
+/** The shell's Renderer row, made a choice. It takes over at once, in a mission too. */
 function offerRenderers(glue) {
 	const select = document.getElementById('renderer');
 	if (!select) return;
@@ -86,7 +86,7 @@ function offerRenderers(glue) {
 	select.disabled = false;
 	delete select.dataset.readonly;
 	const label = select.closest('label');
-	if (label) label.title = 'What draws the game. It takes over in the main menu: a mission keeps the renderer it began with. Preferences has it too.';
+	if (label) label.title = 'What draws the game. It takes over at once, in a mission too. Preferences has it as well.';
 	select.addEventListener('change', () => glue.shell_renderer(RENDERERS.find((r) => r.value === select.value).number));
 }
 

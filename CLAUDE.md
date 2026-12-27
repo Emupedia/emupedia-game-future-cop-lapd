@@ -714,7 +714,8 @@ by `wasm/tools/landing-art.mjs`.) `game_files/` is git-ignored.
   keypad belongs to player 2; times count from the game's start, after the compile (~1.2 s, ~0.13 s from compiled.bin):
   give `timeout` enough on top; the intro videos now come first: "3000:Space 5000:Space
   8000:Space 11000:click@484,303 20000:Space" skips them and the briefing and starts the
-  mission; `poke@addr=value` writes a dword (hex); `text@Name` types characters (WM_CHAR,
+  mission; `poke@addr=value` writes a dword (hex); `motion@n` moves the mouse a mission holds n counts
+  to the right without the real one (mouse turning); `text@Name` types characters (WM_CHAR,
   `_` a space); cheat names run a cheat, below; `FCOP_INPUT=@file.txt` reads the items from a
   file, `#` comments), `FCOP_RECORD=file.txt` (`record.rs`, as rustschweine/rust_metal: the
   player's real input written as FCOP_INPUT items at ms since start: keys and mouse buttons with
@@ -838,7 +839,9 @@ by `wasm/tools/landing-art.mjs`.) `game_files/` is git-ignored.
   when pointed at or chosen by pad, dark fields). The game's "3DFX Options" group is titled
   "Video Preferences"; the browser offers the renderer too (Software, or WebGL2 = `Group` 3Dfx),
   from the main menu, a paused mission and the bar (`shell_renderer`, applied while nothing is
-  drawn): `extend::take_over` sets the game's renderer number [0x511f90] and its flags as its
+  drawn; while a mission is played the game pauses by itself for it: `shell::button_state`, the
+  hook of 0x4465c0, presses the pause key, `pause_bar_open` 0x4040b0 passes the menu over and the
+  held picture is not darkened; not in network games): `extend::take_over` sets the game's renderer number [0x511f90] and its flags as its
   start (0x45adbb) would, fetching glide2x's functions (0x411680) if it started in software;
   the game opens the renderer at each mission's start and after a pause. It uploads the textures
   then from 14 pages (buffer [0x511fbc]) that it only makes (at its start, 0x415be0) and fills (as
@@ -853,7 +856,7 @@ by `wasm/tools/landing-art.mjs`.) `game_files/` is git-ignored.
   on top: the modal loop runs it), save them on OK (`ok`); our
   controls have ids from 0x7E00 and the game's procedure never sees them. The pause bar
   (166, "Game Paused" over its buttons, one above the other: Resume, Video, Audio,
-  Keyboard, Mouse, Gamepad, Abort). The main menu's Preferences is our menu made the same way
+  Keyboard, Mouse, Gamepad, Quit Mission: the game's "Abort Game"). The main menu's Preferences is our menu made the same way
   (`extend::MENU`: Video, Audio, Keyboard, Mouse, Gamepad, Back), shown instead of the game's
   DialogBoxParamA(101) (`dialog_box_param`). Audio and Keyboard open the game's dialogs (152 with
   0x402930, 113 with 0x402bb0), Mouse our screen (`extend::MOUSE_SCREEN`), and "Video" (both

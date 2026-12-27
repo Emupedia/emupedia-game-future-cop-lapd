@@ -100,6 +100,12 @@ pub fn dialog_has(template: u32, id: u32) -> bool {
     platform::dialog::text_in(template, id).is_some()
 }
 
+/// What it says, none when there is none such.
+#[wasm_bindgen]
+pub fn dialog_text(template: u32, id: u32) -> Option<String> {
+    platform::dialog::text_in(template, id)
+}
+
 /// Where control `id` of the open dialog made from `template` is: [x0, y0, x1, y1] in the
 /// menu's 640x480, empty when it has none shown.
 #[wasm_bindgen]

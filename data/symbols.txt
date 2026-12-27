@@ -198,6 +198,7 @@
 0x50e428  actors                  pointers; actor: +4 handler, +8 active (> 0), +0x1c health (16 bits; +0x1e the same at start: maximum?), +0x28 model, +0x2c matrix 3x3 (1.0 = 0x10000), +0x50 position (20.12), +0xac data (robot: +0x54 maximum health?, +0x58 health copied from the actor every frame (HUD), +0x78 reload timers, +0x84 ammo, +0xad mode, +0x178 / +0x1c4 / +0x210 side weapons and lights)
 0x50e370  random_seed
 0x50e8ec  indicator_on
+0x4996e0  pause_key               {bit, state} of the pause key, read by button_state in after_frame; hooked: shell.rs presses it to change the renderer in play
 0x499b0c  display_list_start      0x38-byte records up to display_list_end
 0x511dc0  display_list_end
 0x499ad0  display_buckets         bucket 0 (the HUD) is the last

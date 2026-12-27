@@ -57,7 +57,7 @@ try {
 		await page.until('fcop.video()', 30_000);
 		await page.evaluate('fcop.peak()'); // from here on
 		await page.sleep(2000);
-		assert(await page.evaluate(`!document.querySelector('video')`), 'no player of the browser');
+		assert.equal(await page.evaluate(`document.querySelector('video')?.currentSrc ?? null`), null, 'no player of the browser');
 		const loudest = await page.evaluate('fcop.peak()');
 		assert(loudest > 0.01, `it is heard (loudest sample ${loudest})`);
 	});

@@ -774,10 +774,13 @@ pub fn init(d: &mut Dialog) {
             }
         }
     }
-    // the Controller dialog binds the keyboard now, Gamepad the pad
+    // the Controller dialog binds the keyboard now, Gamepad the pad; and the game's "Abort Game"
+    // leaves the mission for the main menu, not the game (the game writes both at WM_INITDIALOG)
     if d.template == PAUSE {
-        if let Some(c) = d.control(PAUSE_BUTTONS[3]) {
-            c.text = "Keyboard".into();
+        for (id, text) in [(PAUSE_BUTTONS[3], "Keyboard"), (PAUSE_BUTTONS[1], "Quit Mission")] {
+            if let Some(c) = d.control(id) {
+                c.text = text.into();
+            }
         }
     }
     // the game names the columns at WM_INITDIALOG

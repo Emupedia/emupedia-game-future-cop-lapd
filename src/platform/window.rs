@@ -243,7 +243,8 @@ pub fn pump(wait: Duration) {
 
 /// FCOP_INPUT="9000:click@484,303 12000:Enter 15000:Up*3000": input at fixed times (ms
 /// after start) for tests. `click@x,y` / `rclick@x,y` / `mclick` / `x1click` / `x2click` (frame
-/// pixels, after a move there; held 100 ms or `*ms`), `move@x,y`, `wheel@n` (lines), a key held
+/// pixels, after a move there; held 100 ms or `*ms`), `move@x,y`, `wheel@n` (lines), `motion@n` (the mouse a
+/// mission holds goes n counts to the right, less than 0 left; the real one is not taken), a key held
 /// 100 ms or `*ms` (Enter, Escape, Space, Tab, Up, Down, Left, Right, Ctrl, Alt, Shift,
 /// Backspace, Delete, A-Z, 0-9, Numpad0-9, F1-F12, or winit's name: Minus, ShiftRight...),
 /// `close` (the window's close button), `blur` / `focus` (the window loses or gets the focus),
@@ -262,6 +263,7 @@ fn scripted(input: &mut VecDeque<Input>) {
             Input::Poke(a, v) => super::mem().wr32(a, v),
             Input::Cheat(k) => super::cheats::request(k),
             Input::Pad(k, v) => super::dinput::script(k, v),
+            Input::Motion(n) => super::mouse::moved(n as f32),
             i => input.push_back(i),
         }
     }
@@ -301,6 +303,8 @@ fn parse_script(text: &str) -> VecDeque<(u64, Input)> {
             ev.push((t, Input::Char(ch)));
         } else if let Some(n) = what.strip_prefix("wheel@").and_then(|n| n.parse().ok()) {
             ev.push((t, Input::Wheel(n)));
+        } else if let Some(n) = what.strip_prefix("motion@").and_then(|n| n.parse().ok()) {
+            ev.push((t, Input::Motion(n)));
         } else if let Some(p) = what.strip_prefix("pad@") {
             let (name, hold) = p.split_once('*').map_or((p, 100), |(n, h)| (n, h.parse().unwrap_or(100)));
             let (name, v) = name.split_once('=').map_or((name, 1.0), |(n, v)| (n, v.parse().unwrap_or(0.0)));
@@ -999,4 +1003,14 @@ impl ApplicationHandler for App {
 fn free_cursor() -> bool {
     static FREE: OnceLock<bool> = OnceLock::new();
     *FREE.get_or_init(|| std::env::var_os("FCOP_INPUT").is_some() || std::env::var_os("FCOP_GRAB").is_some_and(|v| v == "0"))
+}
+
+#[cfg(test)]
+mod tests {
+    /// Mouse turning is checked by script: the real mouse is never taken.
+    #[test]
+    fn a_script_moves_the_mouse_without_the_real_one() {
+        let items = super::parse_script("5000:motion@-300 6000:motion@40");
+        assert_eq!(items.len(), 2, "{items:?}");
+    }
 }

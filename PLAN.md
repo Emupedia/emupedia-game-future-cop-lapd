@@ -937,8 +937,10 @@ Open:
       (`platform/sw_raster.rs`), and the walker above them (`sw_walk.rs`), pixel for pixel as the
       game's code (`wasm/test/sw-raster.mjs`), 2026-12-27. With four of the types: about 37
       pictures a second in Precinct Assault (the game's limit is 37.5), 32 in Crime War.
-- [ ] The walker's drawers in Rust (points, lines, sprites, blocks, the other polygon fillers,
-      ~5,500 instructions), then measure again.
+- [x] The walker's other drawers (points, lines, sprites, blocks, the other polygon fillers,
+      ~5,500 instructions) measured and left as the game's, 2026-12-27: in headless Chrome they
+      are 3-4% of the busy time (both missions and a firefight), each running at 37.2-37.5
+      pictures a second (the game's limit) with the browser idle half the time.
 - [x] The renderer is chosen in the main menu, a paused mission and the bar; the dialogs have
       the menu's frame, round corners and crisp lettering; the pause menu reads Resume, Video,
       Audio, Keyboard, Gamepad, Abort, 2026-12-27.
@@ -947,15 +949,24 @@ Open:
       without a restart (`extend::switch_renderer`, `wasm/test/renderer.mjs`), 2026-12-27.
 - [x] Software to WebGL2 in a paused mission of a game started in software drew nothing textured
       (the 3D texture pages were never made): the loaders are hooked (`extend::load_pages`),
-      2026-12-27. Desktop not tried.
+      2026-12-27. Tried on desktop.
 - [x] The pause menu has the game behind it, dimmed, without flashes (`Gl::hold_dimmed`,
       `wasm/test/pause.mjs`, `renderer.mjs`); OK and Cancel of the Keyboard and Gamepad screens are
-      the Audio screen's size, 2026-12-27. Desktop not tried.
+      the Audio screen's size, 2026-12-27. The pause picture tried on desktop.
 - [x] The main menu's Preferences is a menu as the pause menu (Video, Audio, Keyboard, Mouse,
       Gamepad, Back); a Mouse screen with "Use Mouse" and Mouse Turning; the bar's "Steer with",
-      2026-12-27. Desktop not tried.
+      2026-12-27. The Preferences and Video screens tried on desktop.
 - [x] Mouse turning (desktop and browser, `platform/mouse.rs`, 2026-12-27), and Capture mouse in the
-      browser (`wasm/web/mouse.js`, `wasm/test/capture.mjs`). Not tried: the desktop build.
+      browser (`wasm/web/mouse.js`, `wasm/test/capture.mjs`). Tried on desktop by script, without
+      the real mouse (`FCOP_INPUT`'s `motion@n`).
+- [x] The pause menu's "Abort Game" reads "Quit Mission", 2026-12-27.
+- [x] The renderer picked on the bar takes over while a mission is played, both ways
+      (`platform/shell.rs`, `wasm/test/renderer.mjs`), 2026-12-27.
+- [x] Going to the software renderer from a paused or a played mission showed a black picture
+      first (its screen is blank until it draws): the held one stays until then (`Gl::frame`),
+      2026-12-27.
+- [x] GitHub Pages is deployed only when `docs/` changes (`.github/workflows/pages.yml`, as the
+      Emupedia Shell's guide for the ports), 2026-12-27.
 - [ ] Later: gamepads, comparing real play.
 - Known: an x87 add or multiply of two NaNs may keep the other NaN's payload than the machine code.
 - Minor: the 50,000-locals check does not count the parameter; `translate`'s refusal prints the expected

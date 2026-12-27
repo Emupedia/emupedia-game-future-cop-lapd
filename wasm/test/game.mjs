@@ -141,3 +141,23 @@ export async function save(p, name, choose) {
 	await p.click(320, 262); // "Game Saved Successfully."
 	await p.until('!fcop.dialog()', 10_000);
 }
+
+/** From now on the canvas's pictures are watched at a column left of the middle: how many are one
+ *  flat colour there (black, or the game's own fill), a flash. `flashes` ends it and tells. */
+export const watchFlashes = (p) => p.evaluate(`(() => {
+	const c = document.getElementById('game');
+	const s = document.createElement('canvas'); s.width = 64; s.height = 48;
+	const g = s.getContext('2d', { willReadFrequently: true });
+	window.__flat = 0;
+	window.__watch = true;
+	const tick = () => {
+		g.drawImage(c, 0, 0, 64, 48);
+		const d = g.getImageData(4, 6, 12, 36).data;
+		const [low, high] = [[255, 255, 255], [0, 0, 0]];
+		for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) (low[k] = Math.min(low[k], d[i + k])), (high[k] = Math.max(high[k], d[i + k]));
+		if (high.every((h, k) => h - low[k] < 6)) __flat++;
+		if (window.__watch) requestAnimationFrame(tick);
+	};
+	tick();
+})()`);
+export const flashes = (p) => p.evaluate('((window.__watch = false), __flat)');
