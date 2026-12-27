@@ -25,7 +25,8 @@
 
 	/* the chrome handles at the sides */
 	.lp-handle { position: absolute; top: 12px; bottom: 12px; width: 16px; border-radius: 8px; background: linear-gradient(90deg, #39404d, #f2f5fb 34%, #a9b2c2 58%, #262b35); box-shadow: 0 6px 14px #000a; }
-	.lp-handle::before, .lp-handle::after { content: ''; position: absolute; width: 34px; height: 16px; border-radius: 8px; background: linear-gradient(180deg, #39404d, #f2f5fb 34%, #a9b2c2 58%, #262b35); }
+	/* (behind the long bar: it lies on top of them) */
+	.lp-handle::before, .lp-handle::after { content: ''; position: absolute; z-index: -1; width: 34px; height: 16px; border-radius: 8px; background: linear-gradient(180deg, #39404d, #f2f5fb 34%, #a9b2c2 58%, #262b35); }
 	.lp-handle::before { top: 0; }
 	.lp-handle::after { bottom: 0; }
 	.lp-handle.left { left: 4px; }
@@ -34,13 +35,15 @@
 	.lp-handle.right::before, .lp-handle.right::after { right: 0; }
 
 	.lp-frame { background: linear-gradient(180deg, #0e1e56f2, #06102cf7); border: 1px solid #24449a; box-shadow: inset 0 0 0 3px #081238, inset 0 0 0 4px #1b316f, 0 14px 40px #000b; padding: 18px 22px; }
-	h1, #status, .lp-keys h2 { font-family: 'Orbitron', system-ui, sans-serif; text-transform: uppercase; margin: 0; }
-	/* the game's badge: its name and "Serve · Protect · Survive" */
-	.lp-logo { display: block; margin: 0 auto; height: min(34vh, 300px); width: auto; max-width: 100%; object-fit: contain; filter: drop-shadow(0 10px 16px #000b); }
+	h1, .lp-lapd, .lp-motto, #status, .lp-keys h2 { font-family: 'Orbitron', system-ui, sans-serif; text-transform: uppercase; margin: 0; }
+	/* the game's badge, over the title */
+	.lp-logo { display: block; margin: 0 auto 10px; height: min(23vh, 230px); width: auto; max-width: 100%; object-fit: contain; filter: drop-shadow(0 10px 16px #000b); }
+	h1 { font-size: clamp(26px, 6vw, 52px); line-height: 1.1; letter-spacing: .2em; text-indent: .2em; color: #e4eeff; text-shadow: 0 2px 0 #02061a, 0 0 1px #6fb0ff; }
+	.lp-lapd { font-size: clamp(12px, 2vw, 17px); letter-spacing: .9em; text-indent: .9em; color: #8fbcff; margin-top: 4px; }
 
 	/* the menu's map screen: a bright frame over a grid */
 	.lp-screen {
-		margin: 14px auto 0; width: min(520px, 100%); min-height: 190px; display: grid; place-items: center; padding: 20px; box-sizing: border-box;
+		margin: 16px auto 12px; width: min(520px, 100%); min-height: 190px; display: grid; place-items: center; padding: 20px; box-sizing: border-box;
 		border: 2px solid #1f8dff; box-shadow: 0 0 14px #1f8dff55, inset 0 0 30px #0a3bd044;
 		background: repeating-linear-gradient(90deg, #2b6cff30 0 1px, transparent 1px 28px), repeating-linear-gradient(0deg, #2b6cff30 0 1px, transparent 1px 28px), #04102f;
 	}
@@ -57,6 +60,8 @@
 	@keyframes glow { 50% { box-shadow: 0 0 0 2px #030a22, 0 0 34px #4d97ff, inset 0 0 18px #9fd0ff88; } }
 	@keyframes load { from { background-position: -70% 0; } to { background-position: 170% 0; } }
 	@media (prefers-reduced-motion: reduce) { #status { animation: none !important; } }
+	.lp-motto { font-size: 11px; letter-spacing: .5em; text-indent: .5em; color: #6f8fd6; }
+
 	/* the panel below, where the menu shows the weapons: the keys */
 	.lp-keys { padding: 12px 22px 16px; }
 	.lp-keys h2 { font-size: 11px; font-weight: 600; letter-spacing: .34em; color: #8fbcff; margin-bottom: 10px; }
@@ -71,6 +76,7 @@
 		.lp-cabinet { padding: 0; }
 		.lp-handle { display: none; }
 		#status[data-state='ready'] { letter-spacing: .14em; text-indent: .14em; padding: .8em 1.2em; white-space: nowrap; }
+		.lp-motto { letter-spacing: .2em; text-indent: .2em; }
 	}
 	@media (max-height: 640px) { .lp-keys, footer { display: none; } .lp-screen { min-height: 130px; } }
 </style>
@@ -82,8 +88,11 @@
 		<div class="lp-handle left" aria-hidden="true"></div>
 		<div class="lp-handle right" aria-hidden="true"></div>
 		<div class="lp-frame">
-			<h1><img class="lp-logo" src="logo.png" width="514" height="600" alt="Future Cop: L.A.P.D."></h1>
+			<img class="lp-logo" src="logo.png" width="514" height="600" alt="">
+			<h1>Future Cop</h1>
+			<p class="lp-lapd">L.A.P.D.</p>
 			<div class="lp-screen"><div id="status" role="status" data-state="busy">Loading…</div></div>
+			<p class="lp-motto">Serve · Protect · Survive</p>
 		</div>
 		<section class="lp-frame lp-keys">
 			<h2>Default keys</h2>
