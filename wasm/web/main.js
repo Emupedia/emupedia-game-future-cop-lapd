@@ -1,6 +1,7 @@
 // The page: says what a browser lacks, loads the runtime, runs the game as the scheduler's first
 // thread inside the Emupedia shell, and hands it the canvas, the input and the data files.
 import { MANIFEST } from './data-root.js';
+import { dress } from './landing-art.js';
 
 const status = document.getElementById('status');
 const canvas = document.getElementById('game');
@@ -57,6 +58,9 @@ async function play() {
 	// (the game writes files only once it runs, when the shell below is made)
 	files.configure({ memory: ex.memory, arrived: glue.file_arrived, failed: glue.file_failed, changed: new Map(entries.map(([path, , stamp]) => [path, stamp])), problem: (error) => shell.storageProblem(error) });
 	glue.set_manifest(JSON.stringify(entries.map(([path, size]) => [path, size])));
+	// the landing page takes the menu's own art from the data (the game reads it too, once fetched)
+	const art = entries.find(([path]) => /(^|\/)febmp\.bin$/i.test(path));
+	if (art) await files.load(art[0], art[1]).then((bytes) => dress(landing, bytes)).catch((error) => console.warn(`the page keeps its plain look: ${error.message}`));
 	// the saves and settings of earlier visits, over what the server has
 	for (const [path, bytes] of files.kept()) glue.file_kept(path, bytes);
 	// (the picture kept once shown: the shell's effects, scalers and filler copy it)

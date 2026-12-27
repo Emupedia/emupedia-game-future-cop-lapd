@@ -134,6 +134,8 @@ export async function launch({ args: more = [], log: onLog } = {}) {
 			open: (url) => to('Page.navigate', { url }),
 			resize: (width, height, scale = 1) => to('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false }),
 			mouseToFrame: (x, y) => mouse('mouseMoved', x, y),
+			/** The pointer moved to (x, y) of the page itself. */
+			hover: (x, y) => to('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }),
 			/** A left click on a point of the picture, the button held a moment. */
 			async click(x, y) {
 				await mouse('mouseMoved', x, y);
