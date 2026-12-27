@@ -1,8 +1,8 @@
 /* @ts-self-types="./fcop.d.ts" */
-import * as import1 from "./page.js"
+import * as import1 from "./sched.js"
 import * as import2 from "./page.js"
-import * as import3 from "./files.js"
-import * as import4 from "./sched.js"
+import * as import3 from "./page.js"
+import * as import4 from "./files.js"
 import * as import5 from "./files.js"
 import * as import6 from "./files.js"
 import * as import7 from "./page.js"
@@ -91,6 +91,13 @@ export function input_key(code, down, repeat) {
     const ptr0 = passStringToWasm0(code, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len0 = WASM_VECTOR_LEN;
     wasm.input_key(ptr0, len0, down, repeat);
+}
+
+/**
+ * @param {number} counts
+ */
+export function input_motion(counts) {
+    wasm.input_motion(counts);
 }
 
 /**
@@ -183,6 +190,32 @@ export function shell_frame_rate(rate) {
 }
 
 /**
+ * What mouse button 0...4 (left, right, middle, back, forward) does beside the keys: a player's
+ * (0, 1) times 15 plus the action, or less than 0 for nothing.
+ * @param {number} button
+ * @param {number} action
+ */
+export function shell_mouse_bind(button, action) {
+    wasm.shell_mouse_bind(button, action);
+}
+
+/**
+ * How far the mouse turns the robot, percent; 0 off.
+ * @param {number} percent
+ */
+export function shell_mouse_turn(percent) {
+    wasm.shell_mouse_turn(percent);
+}
+
+/**
+ * The software renderer (0) or the 3D one (1); taken in the menu or a paused mission.
+ * @param {number} renderer
+ */
+export function shell_renderer(renderer) {
+    wasm.shell_renderer(renderer);
+}
+
+/**
  * The game's default keys.
  */
 export function shell_reset_keys() {
@@ -202,6 +235,14 @@ export function shell_state() {
         wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
     }
     return v1;
+}
+
+/**
+ * Whether a mission uses the mouse at all ("Steer with": Mouse or Keyboard).
+ * @param {boolean} on
+ */
+export function shell_use_mouse(on) {
+    wasm.shell_use_mouse(on);
 }
 
 /**
@@ -971,10 +1012,10 @@ function __wbg_get_imports() {
     return {
         __proto__: null,
         "./fcop_bg.js": import0,
-        "./page.js": import1,
+        "./sched.js": import1,
         "./page.js": import2,
-        "./files.js": import3,
-        "./sched.js": import4,
+        "./page.js": import3,
+        "./files.js": import4,
         "./files.js": import5,
         "./files.js": import6,
         "./page.js": import7,

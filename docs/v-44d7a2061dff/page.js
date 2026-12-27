@@ -177,8 +177,21 @@ function queue() {
 	next += buffer.duration;
 }
 
+let pointerHidden = false;
+let pointerChanged = () => {};
+
 /** The game hides the mouse pointer (missions, videos) and shows it again (menus). */
 export function cursor(hidden) {
+	pointerHidden = !!hidden;
 	const canvas = document.getElementById('game');
 	if (canvas) canvas.style.cursor = hidden ? 'none' : '';
+	pointerChanged();
 }
+
+/** For mouse.js: whether the game hides the pointer, whether a movie plays, and word when the
+ *  game changes the first. */
+export const gameCursor = {
+	hidden: () => pointerHidden,
+	movie: () => !!movie,
+	whenChanged: (handler) => (pointerChanged = handler),
+};
