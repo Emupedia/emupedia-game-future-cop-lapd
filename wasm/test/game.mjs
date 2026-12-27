@@ -107,6 +107,25 @@ export async function leave(p) {
  *  right, 3 bottom left, 4 bottom right). */
 export const chooseFps = (p, choice) => choose(p, 101, 0x7e21, choice);
 
+/** A gold pixel, as of a button under the mouse. */
+export const GOLD = '(r, g, b) => r > 150 && g > 100 && b < 80 && r > g';
+
+/** How many pixels of a part of the picture (its 640x480 coordinates) `is` is true of. */
+export const pixels = (p, [x0, y0, x1, y1], is) =>
+	p.screenshot().then((shot) => p.evaluate(`(async () => {
+		const img = new Image();
+		img.src = 'data:image/png;base64,${shot}';
+		await img.decode();
+		const g = new OffscreenCanvas(img.width, img.height).getContext('2d');
+		g.drawImage(img, 0, 0);
+		const k = img.width / 640;
+		const d = g.getImageData(${x0} * k, ${y0} * k, ${x1 - x0} * k, ${y1 - y0} * k).data;
+		const is = ${is};
+		let n = 0;
+		for (let i = 0; i < d.length; i += 4) if (is(d[i], d[i + 1], d[i + 2])) n++;
+		return n;
+	})()`));
+
 /** The white pixels of the frame rate display's text where `corner` (1...4, as above) has it. The
  *  game places it in its canvas's own pixels, which the page may show larger or smaller: 240 x 70
  *  of them (twice that from 900 rows on), 8 in from the corner's two edges. */

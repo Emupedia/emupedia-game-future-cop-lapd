@@ -962,6 +962,14 @@ Open:
 - [x] The pause menu's "Abort Game" reads "Quit Mission", 2026-12-27.
 - [x] The renderer picked on the bar takes over while a mission is played, both ways
       (`platform/shell.rs`, `wasm/test/renderer.mjs`), 2026-12-27.
+- [x] The main menu's buttons turn gold under the mouse, as the dialogs' do, and the dialogs'
+      lettering looks like the main menu's (shapes, spacing, colours), drawn at the window's own
+      pixels so that no row is doubled (the pictures stay sharp pixels), 2026-12-28.
+- [x] Faster drawing, step 1 (`wasm/docs/superpowers/specs/2026-12-28-faster-drawing-design.md`):
+      in the browser the wait for the next picture is the page's own frame, nothing spun, and the
+      clock read less. A WebGL 2 mission: the page 27% -> 21% busy (15% for 17% at the original
+      rate), a new picture at every screen frame, 2026-12-28.
+- [ ] Step 2, only if wanted: cheaper drawing calls (`glide::flush`, `glide::add`).
 - [x] The program is kept in the browser's cache storage like the data files (the site's own
       caching lasts ten minutes, so later visits fetched its 7 MB again), 2026-12-27.
 - [x] The dialogs' lettering is solid pixels, its capitals 8 high as the main menu's (it was

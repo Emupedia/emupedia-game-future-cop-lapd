@@ -20,17 +20,50 @@ const SELECT: u32 = 0xff2e_58c8;
 const PAD: u32 = 0xffff_d040;
 const PAD_SOFT: u32 = 0x60ff_d040;
 
+/// The dialogs' layer in the window's own pixels. Drawing is in the menu's 640x480, each of its
+/// pixels the window's pixels a nearest-pixel stretch would take from it; only the lettering is
+/// drawn at the window's pixels themselves (`dot`).
 pub(super) struct Canvas {
     pub(super) px: Vec<u32>,
-    /// x0 y0 x1 y1: drawing stays inside
+    pub(super) w: i32,
+    pub(super) h: i32,
+    /// the window's pixels to one of the menu's
+    pub(super) scale: f32,
+    /// x0 y0 x1 y1 (the menu's pixels): drawing stays inside
     pub(super) clip: [i32; 4],
 }
 
 impl Canvas {
+    pub(super) fn new(scale: f32) -> Canvas {
+        let (w, h) = ((OV_W as f32 * scale).round() as i32, (OV_H as f32 * scale).round() as i32);
+        Canvas { px: vec![0; (w * h) as usize], w, h, scale, clip: [0, 0, OV_W, OV_H] }
+    }
+
+    /// The first of the window's pixels that show the menu's pixel `v` (across or down).
+    fn start(&self, v: i32) -> i32 {
+        (v as f32 * self.scale - 0.5).ceil() as i32
+    }
+
+    /// One of the menu's pixels.
     pub(super) fn put(&mut self, x: i32, y: i32, c: u32) {
         let k = self.clip;
         if x >= k[0] && x < k[2] && y >= k[1] && y < k[3] {
-            let p = &mut self.px[(y * OV_W + x) as usize];
+            for py in self.start(y).max(0)..self.start(y + 1).min(self.h) {
+                for px in self.start(x).max(0)..self.start(x + 1).min(self.w) {
+                    let p = &mut self.px[(py * self.w + px) as usize];
+                    *p = over(*p, c);
+                }
+            }
+        }
+    }
+
+    /// One of the window's pixels.
+    pub(super) fn dot(&mut self, x: i32, y: i32, c: u32) {
+        let k = self.clip;
+        let (x0, x1) = (self.start(k[0]).max(0), self.start(k[2]).min(self.w));
+        let (y0, y1) = (self.start(k[1]).max(0), self.start(k[3]).min(self.h));
+        if x >= x0 && x < x1 && y >= y0 && y < y1 {
+            let p = &mut self.px[(y * self.w + x) as usize];
             *p = over(*p, c);
         }
     }
@@ -399,16 +432,17 @@ pub(super) fn modern_preview() -> bool {
     *MODERN.get_or_init(|| std::env::var("FCOP_MODERN_UI").is_ok_and(|value| value == "1"))
 }
 
-/// All open dialogs, the topmost last, as ARGB pixels of OV_W x OV_H.
-pub fn render(dialogs: &[Dialog]) -> Vec<u32> {
-    let mut cv = Canvas { px: vec![0; (OV_W * OV_H) as usize], clip: [0, 0, OV_W, OV_H] };
+/// All open dialogs, the topmost last, as ARGB pixels and their size: the menu's 640x480 at
+/// `scale` of the window's pixels to one of its own.
+pub fn render(dialogs: &[Dialog], scale: f32) -> (Vec<u32>, u32, u32) {
+    let mut cv = Canvas::new(scale);
     if super::skin::art().is_some() && !modern_preview() && super::skinned::over_menu() {
         super::skinned::shade(&mut cv);
     }
     for (k, d) in dialogs.iter().enumerate() {
         dialog(&mut cv, d, k > 0, modern_preview());
     }
-    cv.px
+    (cv.px, cv.w as u32, cv.h as u32)
 }
 
 #[cfg(test)]
@@ -436,7 +470,7 @@ mod tests {
         let d = Dialog::new(0x00da_0100, 0, 0, &template);
         let target = d.controls[0].face();
         let centre = ((target[0] + target[2]) / 2, (target[1] + target[3]) / 2);
-        let canvas = || Canvas { px: vec![0; (OV_W * OV_H) as usize], clip: [0, 0, OV_W, OV_H] };
+        let canvas = || Canvas::new(1.0);
         let mut classic = canvas();
         let mut modern = canvas();
         dialog(&mut classic, &d, false, false);
@@ -447,11 +481,20 @@ mod tests {
     }
 
     #[test]
+    fn a_canvas_at_the_windows_pixels_is_the_menus_stretched_by_the_nearest() {
+        let mut cv = Canvas::new(2.1);
+        assert_eq!((cv.w, cv.h), (1344, 1008));
+        // the menu's pixel (3, 5): the window's pixels whose middles are in it, those alone
+        cv.put(3, 5, 0xff00_00ff);
+        let lit: Vec<(i32, i32)> = (0..cv.h).flat_map(|y| (0..cv.w).map(move |x| (x, y))).filter(|&(x, y)| cv.px[(y * cv.w + x) as usize] != 0).collect();
+        let inside = |v: i32, p: i32| ((p as f32 + 0.5) / 2.1) as i32 == v;
+        assert!(!lit.is_empty() && lit.iter().all(|&(x, y)| inside(3, x) && inside(5, y)), "{lit:?}");
+        assert_eq!(lit.len(), (0..cv.w).filter(|&x| inside(3, x)).count() * (0..cv.h).filter(|&y| inside(5, y)).count());
+    }
+
+    #[test]
     fn preview_gradient_stays_inside_the_canvas() {
-        let mut cv = Canvas {
-            px: vec![0; (OV_W * OV_H) as usize],
-            clip: [0, 0, OV_W, OV_H],
-        };
+        let mut cv = Canvas::new(1.0);
         cv.gradient([-1, -1, 2, 2], 0xff00_0000, 0xffff_ffff);
         assert_ne!(cv.px[0], 0);
         assert_ne!(cv.px[1], 0);

@@ -2,16 +2,20 @@
 //! metal plate, rounded buttons that turn gold when pointed at, dark inset fields and the menu's
 //! lettering. Controls stay where they are and do what they did.
 
-use super::draw::{Canvas, inset, plain, typed_text};
+use super::draw::{Canvas, caret_phase, inset, plain};
 use super::extend::PAUSED_LABEL;
 use super::skin::{self, Art, Image};
 use crate::ver::Us;
 use super::{Dialog, Kind, OV_W, ROW};
 
-const TEXT: u32 = 0xffc8_d4f0;
-const DIM: u32 = 0xff5a_6a9a;
+/// The lettering's colours, the main menu's own: lavender grey, cream on a lit button, and the
+/// light blue of its titles.
+const TEXT: u32 = 0xffa4_a8e4;
+const CREAM: u32 = 0xffcc_b490;
+const HEAD: u32 = 0xff93_bcf6;
+const DIM: u32 = 0xff50_5888;
+/// (of rims and marks)
 const GOLD: u32 = 0xffff_c850;
-const HEAD: u32 = 0xff3c_8cff;
 const WELL: u32 = 0xff04_0a2a;
 const SHADE: u32 = 0xff01_0414;
 const RIM: u32 = 0xff1c_3a86;
@@ -38,8 +42,8 @@ impl Canvas {
 /// or to its right (2); in narrower letters where it would not fit.
 fn words(cv: &mut Canvas, r: [i32; 4], s: &str, colour: u32, align: u8) {
     let room = (r[2] - r[0]) as f32;
-    let squeeze = skin::fit(s, room);
-    let w = skin::width(s, squeeze);
+    let (squeeze, gap) = skin::fit(s, room);
+    let w = skin::width_at(s, squeeze, gap);
     let x = match align {
         1 => r[0] as f32 + (room - w) / 2.0,
         2 => r[2] as f32 - w,
@@ -47,12 +51,29 @@ fn words(cv: &mut Canvas, r: [i32; 4], s: &str, colour: u32, align: u8) {
     };
     let keep = cv.clip;
     cv.clip = [(r[0] - 1).max(keep[0]), (r[1] - 3).max(keep[1]), (r[2] + 1).min(keep[2]), (r[3] + 3).min(keep[3])];
-    skin::draw(s, x, (r[1] + r[3]) as f32 / 2.0, squeeze, |px, py, a| {
+    skin::draw(s, x, (r[1] + r[3]) as f32 / 2.0, squeeze, gap, cv.scale, |px, py, a| {
         if a > 0 {
-            cv.put(px, py, (a as u32) << 24 | colour & 0x00ff_ffff);
+            cv.dot(px, py, (a as u32) << 24 | colour & 0x00ff_ffff);
         }
     });
     cv.clip = keep;
+}
+
+/// A text as it is typed, in `r`, with its caret while it has the focus; `whole`: selected as a
+/// whole (the next letter takes its place).
+fn typed(cv: &mut Canvas, r: [i32; 4], text: &str, focus: bool, whole: bool, colour: u32) {
+    let t = [r[0] + 2, r[1], r[2] - 2, r[3]];
+    let (squeeze, gap) = skin::fit(text, (t[2] - t[0]) as f32);
+    let w = skin::width_at(text, squeeze, gap).ceil() as i32;
+    let y = (r[1] + r[3] - 8) / 2;
+    if focus && whole && !text.is_empty() {
+        cv.fill([t[0] - 1, y - 1, t[0] + w + 1, y + 10], SELECT);
+    }
+    words(cv, t, text, colour, 0);
+    if focus && caret_phase() % 2 == 0 {
+        let x = (t[0] + w + if text.is_empty() { 0 } else { 2 }).min(t[2] - 1);
+        cv.fill([x, y - 1, x + 1, y + 10], TEXT);
+    }
 }
 
 /// A dark inset field, its lower right edge lit.
@@ -82,6 +103,11 @@ fn pill_shape(r: [i32; 4]) -> impl Fn(i32, i32) -> bool {
     rounded(r, (r[3] - r[1]) as f32 / 2.0)
 }
 
+/// How wide the round ends of the button over `r` are.
+fn pill_end(r: [i32; 4]) -> i32 {
+    (20 * ((r[3] - r[1]) * 7 / 5) / 30).min((r[2] - r[0]) / 2)
+}
+
 /// The menu's button over `r`: the picture's ends and a column of it without letters, cut to the
 /// pill (the picture's dark backdrop would show as a box).
 fn pill(cv: &mut Canvas, art: &Art, r: [i32; 4], hot: bool) {
@@ -90,7 +116,7 @@ fn pill(cv: &mut Canvas, art: &Art, r: [i32; 4], hot: bool) {
     let h = r[3] - r[1];
     let tall = h * 7 / 5;
     let top = r[1] - (tall - h) / 2;
-    let cap = (20 * tall / 30).min((r[2] - r[0]) / 2);
+    let cap = pill_end(r);
     let shape = pill_shape(r);
     cv.blit(img, [0, 0, 20, 30], [r[0], top, r[0] + cap, top + tall], &shape);
     cv.blit(img, [20, 0, 2, 30], [r[0] + cap, top, r[2] - cap, top + tall], &shape);
@@ -129,8 +155,9 @@ fn control(cv: &mut Canvas, d: &Dialog, art: &Art, k: usize) {
     match &c.kind {
         Kind::Push { .. } => {
             pill(cv, art, r, lit);
-            // (clear of the round ends)
-            words(cv, [r[0] + 8, r[1], r[2] - 8, r[3]], &text, if lit { GOLD } else { fg }, 1);
+            // (clear of the round ends and their rim)
+            let side = pill_end(r) / 2 + 3;
+            words(cv, [r[0] + side, r[1], r[2] - side, r[3]], &text, if lit { CREAM } else { fg }, 1);
         }
         Kind::Check { .. } | Kind::Radio { .. } => {
             let y = (r[1] + r[3] - 11) / 2;
@@ -140,7 +167,7 @@ fn control(cv: &mut Canvas, d: &Dialog, art: &Art, k: usize) {
             if c.check != 0 {
                 cv.fill(inset(b, 3), MARK);
             }
-            words(cv, [r[0] + 16, r[1], r[2], r[3]], &text, if lit { GOLD } else { fg }, 0);
+            words(cv, [r[0] + 16, r[1], r[2], r[3]], &text, if lit { CREAM } else { fg }, 0);
         }
         Kind::Group => {
             well(cv, [r[0], r[1] + 4, r[2], r[3]], RIM);
@@ -193,7 +220,7 @@ fn control(cv: &mut Canvas, d: &Dialog, art: &Art, k: usize) {
             well(cv, r, BRIGHT_RIM);
             cv.frame(r, if d.focus == Some(k) { GOLD } else { BRIGHT_RIM });
             // (typed text as it is typed, with its caret)
-            typed_text(cv, [r[0] + 1, r[1], r[2] - 1, r[3]], &c.text, d.focus == Some(k), false, fg);
+            typed(cv, [r[0] + 1, r[1], r[2] - 1, r[3]], &c.text, d.focus == Some(k), false, fg);
         }
         Kind::List { items, sel, top } => {
             well(cv, r, BRIGHT_RIM);
@@ -210,7 +237,7 @@ fn control(cv: &mut Canvas, d: &Dialog, art: &Art, k: usize) {
             cv.blit(arrow, [0, 0, arrow.w, arrow.h], [left, y, right, y + arrow.h], |_, _| true);
             if *edit {
                 let w = [f[0] + 2, f[1] + 2, left - 2, f[3] - 2];
-                typed_text(cv, w, &c.text, d.focus == Some(k), *whole, fg);
+                typed(cv, w, &c.text, d.focus == Some(k), *whole, fg);
             } else {
                 let t = items.get(*sel as usize).map_or(String::new(), |t| t.0.to_uppercase());
                 words(cv, [f[0] + 5, f[1], left - 2, f[3]], &t, fg, 0);
@@ -310,7 +337,7 @@ mod tests {
         let none = || Image { w: 1, h: 1, px: vec![0] };
         let metal = 0xff11_2233;
         let art = Art { plate: Image { w: 640, h: 324, px: vec![metal; 640 * 324] }, button: none(), hot: none(), arrow: none(), arrow_hot: none() };
-        let mut cv = Canvas { px: vec![0; (OV_W * crate::platform::dialog::OV_H) as usize], clip: [0, 0, OV_W, crate::platform::dialog::OV_H] };
+        let mut cv = Canvas::new(1.0);
         dialog(&mut cv, &d, &art);
         let (x, y) = ((d.rect[0] + d.rect[2]) / 2, d.rect[1]);
         // from the dialog outwards: a dark gap, a bright line, two darker ones

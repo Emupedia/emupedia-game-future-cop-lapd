@@ -164,6 +164,12 @@ pub fn sw_counts() -> Vec<u32> {
     platform::sw_raster::counts().to_vec()
 }
 
+/// How often the game's wait for its next frame has looked at the clock.
+#[wasm_bindgen]
+pub fn frame_waits() -> u32 {
+    platform::fps::waits()
+}
+
 /// The projected points kept for the 3D renderer's passes.
 #[wasm_bindgen]
 pub fn depth_points() -> u32 {
@@ -174,6 +180,11 @@ pub fn depth_points() -> u32 {
 #[wasm_bindgen]
 pub fn sw_walks() -> Vec<u32> {
     platform::sw_walk::counts().to_vec()
+}
+
+#[wasm_bindgen]
+pub fn dialog_scale() -> f32 {
+    platform::dialog::drawn_scale()
 }
 
 #[wasm_bindgen]

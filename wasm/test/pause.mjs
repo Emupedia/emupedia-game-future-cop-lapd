@@ -10,7 +10,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launch } from './cdp.mjs';
-import { watchFlashes, flashes, begin, skipMovies, press, spot, PAUSED as BUTTON } from './game.mjs';
+import { watchFlashes, flashes, begin, skipMovies, press, spot, PAUSED as BUTTON, GOLD, pixels } from './game.mjs';
 
 const data = process.env.FCOP_DATA;
 if (!data) {
@@ -61,23 +61,8 @@ try {
 		await page.sleep(800);
 	};
 
-	/** How many pixels of a part of the picture (its 640x480 coordinates) `is` is true of. */
-	const count = async ([x0, y0, x1, y1], is) =>
-		page.evaluate(`(async () => {
-			const img = new Image();
-			img.src = 'data:image/png;base64,${await page.screenshot()}';
-			await img.decode();
-			const g = new OffscreenCanvas(img.width, img.height).getContext('2d');
-			g.drawImage(img, 0, 0);
-			const k = img.width / 640;
-			const d = g.getImageData(${x0} * k, ${y0} * k, ${x1 - x0} * k, ${y1 - y0} * k).data;
-			const is = ${is};
-			let n = 0;
-			for (let i = 0; i < d.length; i += 4) if (is(d[i], d[i + 1], d[i + 2])) n++;
-			return n;
-		})()`);
+	const count = (part, is) => pixels(page, part, is);
 	const SILVER = '(r, g, b) => r > 130 && g > 130 && b > 130 && Math.max(r, g, b) - Math.min(r, g, b) < 40';
-	const GOLD = '(r, g, b) => r > 150 && g > 100 && b < 80 && r > g';
 
 	const watch = () => watchFlashes(page);
 	const flat = () => flashes(page);

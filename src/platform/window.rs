@@ -568,6 +568,11 @@ pub fn set_video(frame: VideoFrame) {
     *VIDEO.lock().unwrap() = Some(frame);
 }
 
+/// The window's pixels to one of the dialogs' (`input::overlay_scale`).
+pub fn overlay_scale() -> f32 {
+    super::input::overlay_scale(frame_size(), window_size())
+}
+
 /// Size of the last frame shown (input positions are in its pixels).
 pub fn frame_size() -> (u32, u32) {
     if !on_main() {

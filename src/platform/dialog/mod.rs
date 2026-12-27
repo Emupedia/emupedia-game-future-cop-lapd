@@ -116,9 +116,11 @@ struct Stack {
     dialogs: Vec<Dialog>,
     serial: u32,
     dirty: bool,
+    /// the window's pixels to one of the dialogs' in the layer drawn last
+    scale: f32,
 }
 
-static STACK: Mutex<Stack> = Mutex::new(Stack { dialogs: Vec::new(), serial: 0, dirty: false });
+static STACK: Mutex<Stack> = Mutex::new(Stack { dialogs: Vec::new(), serial: 0, dirty: false, scale: 0.0 });
 
 fn stack() -> MutexGuard<'static, Stack> {
     STACK.lock().unwrap_or_else(|e| e.into_inner())
@@ -953,9 +955,11 @@ fn deliver(c: &mut Cpu, out: Vec<Notify>) {
 }
 
 fn redraw() {
+    let scale = super::window::overlay_scale();
     let mut s = stack();
     s.dirty = false;
-    let img = if s.dialogs.is_empty() { None } else { Some((draw::render(&s.dialogs), OV_W as u32, OV_H as u32)) };
+    s.scale = scale;
+    let img = (!s.dialogs.is_empty()).then(|| draw::render(&s.dialogs, scale));
     drop(s);
     super::window::set_overlay(img);
 }
@@ -1082,7 +1086,9 @@ fn run(c: &mut Cpu, mut d: Dialog, param: u32) -> u32 {
                 }
             }
         }
-        if stack().dirty {
+        // (a window of another size: drawn again at its pixels)
+        let resized = super::window::overlay_scale() != stack().scale;
+        if resized || stack().dirty {
             redraw();
         }
     }
@@ -1151,6 +1157,11 @@ pub fn pad_shown() -> bool {
 /// What a dialog shows has changed from outside it.
 pub fn mark_dirty() {
     stack().dirty = true;
+}
+
+/// For the checks: the window's pixels to one of the dialogs' in the layer drawn last.
+pub fn drawn_scale() -> f32 {
+    stack().scale
 }
 
 /// Whether any dialog is open.

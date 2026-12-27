@@ -66,10 +66,13 @@ try {
 	});
 	await part('the frame rate', async () => {
 		// with none chosen, the screen's: 60 pictures a second here, not the game's 37.5
-		const count = () => page.evaluate('[fcop.frames(), performance.now()]');
-		const [frames, at] = await count();
+		const count = () => page.evaluate('[fcop.frames(), performance.now(), fcop.waits()]');
+		const [frames, at, waits] = await count();
 		await page.sleep(4000);
-		const [later, then] = await count();
+		const [later, then, waited] = await count();
+		// the wait for the next picture sleeps, a few looks at the clock each: it does not spin
+		const looks = (waited - waits) / ((then - at) / 1000);
+		assert(looks < 600, `${looks.toFixed(0)} looks at the clock a second while waiting`);
 		const rate = (later - frames) / ((then - at) / 1000);
 		assert(rate > 55 && rate < 65, `${rate.toFixed(1)} pictures a second`);
 	});
@@ -89,13 +92,15 @@ try {
 		await walking.click(484, 303);
 		await walking.until('fcop.depth()', 60_000);
 		await walking.sleep(5000);
-		const count = () => walking.evaluate('[fcop.blends(), fcop.frames(), performance.now()]');
+		const count = () => walking.evaluate('[fcop.blends(), fcop.frames(), performance.now(), fcop.waits()]');
 		const walk = (type) => walking.evaluate(`window.dispatchEvent(new KeyboardEvent('${type}', { code: 'ArrowUp', key: 'ArrowUp' }))`);
-		const [blends, frames, at] = await count();
+		const [blends, frames, at, waits] = await count();
 		await walk('keydown');
 		await walking.sleep(4000);
 		await walk('keyup');
-		const [after, later, then] = await count();
+		const [after, later, then, waited] = await count();
+		const looks = (waited - waits) / ((then - at) / 1000);
+		assert(looks < 600, `${looks.toFixed(0)} looks at the clock a second while waiting, at the original rate`);
 		const rate = (later - frames) / ((then - at) / 1000);
 		assert(rate > 34 && rate < 41, `at the original rate (${rate.toFixed(1)} pictures a second)`);
 		assert(after - blends > 100, `the walking robot is drawn between its poses (${after - blends} blended models)`);

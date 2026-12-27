@@ -1,17 +1,19 @@
-//! The game's menus by gamepad (issue #8). The main menu only knows the mouse: the window
+//! The game's menus: by gamepad (issue #8), and a look for the button under the mouse.
+//! The main menu only knows the mouse: the window
 //! procedure passes WM_MOUSEMOVE to 0x40bb40 (hover) and the buttons to 0x40bbe0, which test
 //! the items of the menu shown. Here the D-pad or the left stick moves the mouse from item to
 //! item (the nearest in that direction, its centre), A is the left button there; a gold frame
-//! in the overlay shows the item (the game draws no hover look) and the window system's cursor
-//! is hidden until the real mouse moves. While a video plays, A is Space (skips it). Input goes in as the window's own (`window::Input`),
+//! in the overlay shows the item and the window system's cursor is hidden until the real mouse
+//! moves. While a video plays, A is Space (skips it). Input goes in as the window's own (`window::Input`),
 //! so the game cannot tell it from the mouse.
 //!
 //! The menu shown: [0x511e44], four panels (null when unused). A panel: items +0xc, their
 //! count +0x10. An item (0x2c bytes): kind +4, x +8, y +0xc, its pictures +0x10 (three image
-//! ids per state: normal, ...), state count +0x14 (i16), state +0x16 (i16), flags +0x18
-//! (4 | 8: not there, 1 pressed, 2 under the mouse), action +0x20. Its size is its picture's
+//! ids per state: normal, pressed, under the mouse), state count +0x14 (i16), state +0x16
+//! (i16), flags +0x18 (4 | 8: not there, 1 pressed, 2 under the mouse), action +0x20. Its size is its picture's
 //! (0x40b990: the first of the three found by 0x414450 in the image table [0x499aa4]).
 
+use crate::rt::{Cpu, EAX, ESP, call_original};
 use crate::ver::Us;
 use super::dialog::{OV_H, OV_W};
 use super::window::Input;
@@ -100,6 +102,25 @@ fn image(id: u32) -> u32 {
         return 0;
     }
     m.rd32(m.rd32(table + 4) + (id - 1) * 4)
+}
+
+/// 0x40ab10(menu, item): the picture an item is drawn with.
+pub const PICTURE: Us = Us(0x40ab10);
+
+/// The main menu has no pictures for the button under the mouse, only for the pressed one (the
+/// button in gold, as the dialogs' buttons under the mouse): that one is shown then.
+pub fn picture(c: &mut Cpu) {
+    let m = mem();
+    let item = m.rd32(c.r[ESP] + 8);
+    call_original(c, PICTURE.at());
+    if m.rd32(item + 0x18) & 3 != 2 {
+        return;
+    }
+    let pics = m.rd32(item + 0x10).wrapping_add((m.rd16(item + 0x16) as i16 as u32).wrapping_mul(12));
+    let pressed = image(m.rd32(pics + 4));
+    if image(m.rd32(pics + 8)) == 0 && pressed != 0 {
+        c.r[EAX] = pressed;
+    }
 }
 
 /// The items of the menu shown that the mouse can hit.

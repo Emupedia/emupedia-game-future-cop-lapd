@@ -79,6 +79,7 @@ thread_local! {
     static OVERLAY_SET: Cell<bool> = const { Cell::new(false) };
     static FRAMES: Cell<u32> = const { Cell::new(0) };
     static YIELDED: Cell<Option<Instant>> = const { Cell::new(None) };
+    static CALLS: Cell<u32> = const { Cell::new(0) };
     static DISPLAY_HZ: Cell<f64> = const { Cell::new(0.0) };
     static VIDEO_SHOWN: Cell<bool> = const { Cell::new(false) };
 }
@@ -121,21 +122,8 @@ fn draw(w: &mut Window) {
 /// the page its turn now and then, and wait up to `wait` as the desktop's event loop does.
 pub fn pump(wait: Duration) {
     super::menumusic::poll();
-    {
-        let mut awaiting = AWAITING.lock().unwrap_or_else(|e| e.into_inner());
-        if *awaiting {
-            unsafe { request_frame() };
-            let until = Instant::now() + Duration::from_millis(100);
-            while *awaiting {
-                let (again, late) = SHOWN.wait(&AWAITING, awaiting, Some(until));
-                awaiting = again;
-                if late {
-                    break;
-                }
-            }
-            *awaiting = false;
-            YIELDED.set(Some(Instant::now()));
-        }
+    if *AWAITING.lock().unwrap_or_else(|e| e.into_inner()) {
+        next_frame();
     }
     if !wait.is_zero() {
         thread::sleep(wait);
@@ -146,10 +134,33 @@ pub fn pump(wait: Duration) {
     }
 }
 
+/// Wait for the page's next frame, at which what was drawn is shown (a hidden page has none:
+/// not for long).
+pub fn next_frame() {
+    let mut awaiting = AWAITING.lock().unwrap_or_else(|e| e.into_inner());
+    *awaiting = true;
+    unsafe { request_frame() };
+    let until = Instant::now() + Duration::from_millis(100);
+    while *awaiting {
+        let (again, late) = SHOWN.wait(&AWAITING, awaiting, Some(until));
+        awaiting = again;
+        if late {
+            break;
+        }
+    }
+    *awaiting = false;
+    YIELDED.set(Some(Instant::now()));
+}
+
+/// How many platform calls go by between looks at the clock: a look costs more than most calls.
+const CALLS_A_LOOK: u32 = 32;
+
 /// Give the page a turn when it has had none for a while: its sound asks for more only when the
 /// game's threads pause, and loading a mission calls into the platform for seconds on end.
 pub fn breathe() {
-    if page_waits() {
+    let calls = CALLS.get().wrapping_add(1);
+    CALLS.set(calls);
+    if calls % CALLS_A_LOOK == 0 && page_waits() {
         thread::yield_now();
         yielded();
     }
@@ -234,6 +245,11 @@ pub fn video_shown() -> bool {
 
 pub fn hide_cursor(hidden: bool) {
     unsafe { cursor(hidden as u32) };
+}
+
+/// The window's pixels to one of the dialogs' (`input::overlay_scale`).
+pub fn overlay_scale() -> f32 {
+    super::input::overlay_scale(frame_size(), window_size())
 }
 
 pub fn frame_size() -> (u32, u32) {

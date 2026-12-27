@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { launch } from './cdp.mjs';
-import { begin, skipMovies, openAndClose, part, whiteInCorner, chooseFps, press, preferences, openScreen, leave, MENU, SCREENS } from './game.mjs';
+import { begin, skipMovies, openAndClose, part, whiteInCorner, chooseFps, press, preferences, openScreen, leave, MENU, SCREENS, GOLD, pixels } from './game.mjs';
 
 const data = process.env.FCOP_DATA;
 if (!data) {
@@ -49,6 +49,38 @@ try {
 		await page.sleep(500);
 		await openAndClose(page);
 	}
+
+	await part('the button under the mouse', async () => {
+		// the main menu's buttons turn gold under the mouse, as the dialogs' do
+		await page.resize(1280, 960);
+		const newGame = [68, 32, 248, 62];
+		const gold = async (x, y) => {
+			await page.mouseToFrame(x, y);
+			await page.sleep(500);
+			return pixels(page, newGame, GOLD);
+		};
+		const before = await gold(320, 240);
+		const under = await gold(158, 47);
+		const after = await gold(320, 240);
+		assert(before < 50 && under > 300 && after < 50, `NEW GAME is gold under the mouse alone (${before} gold pixels before, ${under} under it, ${after} after)`);
+	});
+
+	await part('a dialog at the size of the window', async () => {
+		// its lettering is drawn at the window's own pixels, also after a change of size
+		await page.resize(1280, 960);
+		await page.click(158, 244); // "Preferences"
+		await page.until('fcop.dialog()', 10_000);
+		const scale = () => page.evaluate('[fcop.dialogScale(), document.getElementById("game").height / 480]');
+		for (const [width, height] of [[1280, 960], [1000, 750], [1344, 1008]]) {
+			await page.resize(width, height);
+			await page.sleep(800);
+			const [drawn, window] = await scale();
+			assert(Math.abs(drawn - window) < 0.01, `in a window ${width}x${height} the dialog is drawn at ${drawn} of its size, not ${window}`);
+		}
+		await page.key('Escape', 27);
+		await page.until('!fcop.dialog()', 10_000);
+		await page.resize(1280, 960);
+	});
 
 	await part('sound', async () => {
 		// sound goes out once the page has been clicked (the browser holds it back until then)

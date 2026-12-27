@@ -763,10 +763,46 @@ fn split_views(c: &mut Cpu, records: u32) {
     }
 }
 
+/// For the checks: how often the game's wait for its next frame has looked at the clock.
+static WAITS: AtomicU32 = AtomicU32::new(0);
+pub fn waits() -> u32 {
+    WAITS.load(Ordering::Relaxed)
+}
+
+/// Waits, with the turn handed over, for a picture or frame `left` seconds away.
+#[cfg(not(target_arch = "wasm32"))]
+fn wait(left: f64) {
+    // (a sleep can last longer than asked: the last 2 ms are spun)
+    if left > 0.002 {
+        super::turn_give();
+        crate::host::thread::sleep(std::time::Duration::from_secs_f64(left - 0.002));
+        super::turn_take();
+    }
+}
+
+/// In the browser a picture is seen at the page's own frames: the next of those is waited for,
+/// and nothing is spun.
+#[cfg(target_arch = "wasm32")]
+fn wait(left: f64) {
+    if left > 0.0 {
+        super::turn_give();
+        super::window::next_frame();
+        super::turn_take();
+    }
+}
+
+/// How early a picture may be drawn, in ticks: in the browser half a frame of the screen, as
+/// the page's next frame would be too late for one due within that.
+fn early() -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    return 150.0 / super::window::display_hz().unwrap_or(60.0);
+    #[cfg(not(target_arch = "wasm32"))]
+    0.0
+}
+
 /// 0x4130c0() reads the clock (ticks). The mission loop calls it in a busy loop until the
 /// frame's 8 ticks have passed. There pictures are drawn when they are due, and in between
-/// it sleeps (with the turn handed over) until shortly before the next picture or frame,
-/// which keeps a core free. Sleeps can last longer than asked, so the last 2 ms are spun.
+/// it sleeps (`wait`), which keeps a core free.
 pub fn clock(c: &mut Cpu) {
     let m = mem();
     let from = m.rd32(c.r[ESP]);
@@ -775,6 +811,7 @@ pub fn clock(c: &mut Cpu) {
     if !receiving && !WAITING.iter().any(|w| w.at() == from) {
         return;
     }
+    WAITS.fetch_add(1, Ordering::Relaxed);
     let last = m.rd32(LAST.at());
     let mut wake = last.wrapping_add(FRAME) as f64;
     let drawn = last.wrapping_add(1);
@@ -810,7 +847,7 @@ pub fn clock(c: &mut Cpu) {
     if pictures {
         let now = ticks();
         let next = *NEXT.lock().unwrap();
-        let next = if now >= next {
+        let next = if now + early() >= next {
             let eax = c.r[EAX];
             picture(c);
             c.r[EAX] = eax;
@@ -828,12 +865,7 @@ pub fn clock(c: &mut Cpu) {
         return;
     }
     // nominal 300 ticks a second; never longer than a frame
-    let left = ((wake - ticks()) / 300.0).min(FRAME as f64 / 300.0) - 0.002;
-    if left > 0.0 {
-        super::turn_give();
-        crate::host::thread::sleep(std::time::Duration::from_secs_f64(left));
-        super::turn_take();
-    }
+    wait(((wake - ticks()) / 300.0).min(FRAME as f64 / 300.0));
 }
 
 fn logging() -> bool {

@@ -348,7 +348,9 @@ by `wasm/tools/landing-art.mjs`.) `game_files/` is git-ignored.
   each stick; while the player's map is open (robot data +0x310) Jink left/right (the left
   stick's X, A/D) set the Turn bits too, and the right stick (`dinput::player_pad`, 25% dead
   zone) sets Turn and Forward/Back in all four directions.
-- `menupad.rs`: menus by gamepad (issue #8). The main menu knows only the mouse: the window
+- `menupad.rs`: the main menu's button under the mouse is gold (`picture`, hook of 0x40ab10: its
+  items have pictures for normal and pressed only, the pressed one is shown; for 0x40bb00's
+  hover flag 2). Menus by gamepad (issue #8). The main menu knows only the mouse: the window
   procedure passes WM_MOUSEMOVE to 0x40bb40 and buttons to 0x40bbe0, which test the items of
   the menu [0x511e44] (4 panels: items +0xc, count +0x10; item 0x2c bytes: x +8, y +0xc,
   pictures +0x10, state +0x16, flags +0x18 (4|8 not there); size = its picture's, image table
@@ -685,7 +687,11 @@ by `wasm/tools/landing-art.mjs`.) `game_files/` is git-ignored.
   for its slot, at most a period: at 100 fps pictures came 1, 5, 3, 3, 3, 2, 4, 3 ticks apart) (`NEXT` moves on a
   period, at most 2 ahead: the clock goes back by a pause at resume (0x4130a0) and restarts with
   each mission; started again at each frame, 60 fps gave 75 and 100 gave 112.5).
-  Between frames it sleeps (turn handed over) until 2 ms before the next picture or frame.
+  Between frames it sleeps (turn handed over) until 2 ms before the next picture or frame,
+  the rest spun; in the browser it waits for the page's next frame instead (`window::next_frame`,
+  a picture due within half a screen frame drawn at once: no spin, 60 looks at the clock a second
+  for 34000, the page 27% -> 21% busy, 2026-12-28; `mission.mjs` checks the looks), and
+  `window::breathe` looks at the clock every 32nd platform call.
   A frame found 1...7 ticks late (a picture or sleep ran past its start) starts at its due tick
   (the clock read at 0x406a56 returns last + 8): frame_wait sets frame_dt [0x511f58] and the game
   time from it, but the logic moves the player and camera as far in every frame, so a 9-tick frame
@@ -830,13 +836,18 @@ by `wasm/tools/landing-art.mjs`.) `game_files/` is git-ignored.
   game's messages to them, runs the modal loop (input goes to the topmost dialog, other
   messages are dispatched as usual) and implements DialogBoxParamA, EndDialog, GetDlgItem...,
   MessageBoxA; user32 routes window functions on dialog handles (0x00DAxxyy) here. `draw.rs`
-  draws them into a 640x480 ARGB overlay (`window::set_overlay`, stretched over the frame) with
+  draws them into an ARGB overlay at the window's pixels (`window::overlay_scale`, redrawn when
+  it changes; drawing is in 640x480, each pixel the window's pixels a nearest stretch takes;
+  `window::set_overlay`, over the frame's 4:3 middle) with
   `font.rs` (public-domain 8x8 font, set proportionally). Where the menu's art is there, the
   dialogs look like the main menu (`skin.rs` reads it from the player's `febmp.bin` at run time:
   drawn by the nearest pixel as the menu, rounded, framed like the menu's weapon pictures;
-  a count and then 16-bit BMPs, plate 64, button 81/82, arrows 124/125; lettering Orbitron via
-  `ab_glyph` as solid pixels (each letter on whole pixels, a blank column between), capitals 8
-  high as the main menu's, narrower where too wide; `skinned.rs` draws: plate (the handles stay the main menu's alone), pill buttons gold
+  a count and then 16-bit BMPs, plate 64, button 81/82, arrows 124/125; lettering Orbitron (weight
+  400) via `ab_glyph`, made to look like the main menu's own: capitals 8 menu pixels high,
+  letters 1.15 wide, 3 pixels apart (closer, then narrower, where too wide), its colours
+  (lavender, cream on a lit button, light blue titles), and drawn straight at the window's
+  pixels (`Canvas::dot`), outer stems and flat bars on whole ones (stretched from 640x480 some
+  rows came out doubled); `skinned.rs` draws: plate (the handles stay the main menu's alone), pill buttons gold
   when pointed at or chosen by pad, dark fields). The game's "3DFX Options" group is titled
   "Video Preferences"; the browser offers the renderer too (Software, or WebGL2 = `Group` 3Dfx),
   from the main menu, a paused mission and the bar (`shell_renderer`, applied while nothing is

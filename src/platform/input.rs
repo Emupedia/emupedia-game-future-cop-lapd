@@ -37,6 +37,27 @@ pub fn fit(w: u32, h: u32, ww: u32, wh: u32) -> (f64, f64, f64) {
     ((ww as f64 - w as f64 * s) / 2.0, (wh as f64 - h as f64 * s) / 2.0, s)
 }
 
+/// How many of the window's pixels one of the dialogs' (the menu's 640x480) is where they are
+/// shown: over a frame of `frame`'s size, in a window of `window`'s.
+pub fn overlay_scale(frame: (u32, u32), window: (u32, u32)) -> f32 {
+    let (_, _, s) = fit(frame.0.max(1), frame.1.max(1), window.0, window.1);
+    ((frame.1 as f64 * s / 480.0) as f32).clamp(0.5, 4.0)
+}
+
+#[cfg(test)]
+mod overlay_tests {
+    #[test]
+    fn the_dialogs_are_drawn_at_the_windows_pixels() {
+        let scale = super::overlay_scale;
+        assert_eq!(scale((640, 480), (1344, 1008)), 2.1);
+        // a wide picture, its dialogs 4:3 in the middle
+        assert_eq!(scale((1706, 960), (1920, 1080)), 2.25);
+        // neither too fine to draw in time nor too coarse to read
+        assert_eq!(scale((640, 480), (6400, 4800)), 4.0);
+        assert_eq!(scale((640, 480), (160, 120)), 0.5);
+    }
+}
+
 /// A key as Windows has it: virtual-key code and scan code.
 pub(crate) fn vk_of(k: KeyCode) -> Option<(u8, u8)> {
     use KeyCode::*;

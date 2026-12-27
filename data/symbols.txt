@@ -171,6 +171,7 @@
 0x40bbe0  menu_mouse_button       (button bits, down) clicks on the items of the menu [0x511e44]
 0x40b7c0  menu_panel_input        (menu, panel) every item of a panel (0x40b820)
 0x40b990  menu_item_size          (item, &w, &h) its picture's size (first of three found)
+0x40ab10  menu_item_picture       (menu, item) the picture drawn: [1] pressed, [2] under the mouse (the main menu has none: we show [1], gold), else [0]
 0x414450  image_lookup            (table, id) image of a table (+0x18 w, +0x1c h); [0x499aa4] the menu's
 0x408af0  video_playing           [0x499740] != 0 and [0x499750] & 1
 0x45a340  window_proc             main window; WM_PAINT: ValidateRect, menu_redraw when no video plays and the menu is up ([0x499a9c])

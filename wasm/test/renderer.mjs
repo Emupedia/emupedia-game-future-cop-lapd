@@ -39,9 +39,13 @@ try {
 		await skipMovies(page);
 	};
 	const registry = () => page.evaluate(`atob(localStorage.getItem('fcop-file:FCopLAPD/registry.txt') ?? '')`);
+	/** Parts of the Video screen with pictures and no lettering of ours: the menu behind it, and
+	 *  its frame's lines with the plate's margin, on both sides. */
+	const PICTURES = [[40, 30, 600, 85], [100, 100, 120, 380], [520, 100, 540, 380]];
 	/**
 	 * How many of the neighbouring screen pixels that show one and the same pixel of the menu's
-	 * 640x480 differ: none where that picture is scaled by the nearest pixel, as the main menu's is.
+	 * 640x480 differ in those: none where a picture is stretched by the nearest pixel. (The
+	 * lettering is drawn at the screen's own pixels, smoothed.)
 	 */
 	const soft = async () =>
 		page.evaluate(`(async () => {
@@ -58,12 +62,14 @@ try {
 			// the menu's pixel a screen pixel shows; none close to a border between two
 			const of = (p, from) => { const u = (p + 0.5 - from) / s; return u % 1 > 0.05 && u % 1 < 0.95 ? Math.floor(u) : NaN; };
 			let pairs = 0, differ = 0;
-			for (let y = Math.ceil(top + 30 * s); y < top + 400 * s; y++) {
-				for (let x = Math.ceil(left + 40 * s); x < left + 600 * s; x++) {
-					if (of(x, left) !== of(x + 1, left)) continue;
-					pairs++;
-					const i = 4 * (y * img.width + x);
-					if (Math.abs(d[i] - d[i + 4]) + Math.abs(d[i + 1] - d[i + 5]) + Math.abs(d[i + 2] - d[i + 6]) > 6) differ++;
+			for (const [x0, y0, x1, y1] of ${JSON.stringify(PICTURES)}) {
+				for (let y = Math.ceil(top + y0 * s); y < top + y1 * s; y++) {
+					for (let x = Math.ceil(left + x0 * s); x < left + x1 * s; x++) {
+						if (of(x, left) !== of(x + 1, left)) continue;
+						pairs++;
+						const i = 4 * (y * img.width + x);
+						if (Math.abs(d[i] - d[i + 4]) + Math.abs(d[i + 1] - d[i + 5]) + Math.abs(d[i + 2] - d[i + 6]) > 6) differ++;
+					}
 				}
 			}
 			return differ / pairs;
@@ -73,7 +79,7 @@ try {
 		await preferences(page, 'video');
 		assert(await page.evaluate(`fcop.has(101, ${RENDERER})`), 'Preferences has the renderer choice');
 		const blurred = await soft();
-		assert(blurred < 0.005, `the dialog is as crisp as the main menu (${(100 * blurred).toFixed(1)}% of its pixels smoothed)`);
+		assert(blurred < 0.005, `the pictures of the menu and the dialog stay sharp pixels (${(100 * blurred).toFixed(1)}% smoothed)`);
 		await press(page, 101, RENDERER);
 		await page.sleep(600);
 		await shot(`list-${renderer}`);
