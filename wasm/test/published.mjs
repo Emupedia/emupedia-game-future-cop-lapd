@@ -70,6 +70,7 @@ try {
 	await page.open(url);
 	const ready = `document.getElementById('status')?.textContent === 'Click to play'`;
 	await page.until(ready, 120_000);
+	assert(await page.evaluate(`document.getElementById('landing').classList.contains('art')`), 'the landing page wears the menu’s art');
 	await page.click(320, 240);
 	// the intro movie plays, from the H.264 copy
 	await page.until(`(document.querySelector('video#movie')?.currentTime ?? 0) > 0.5`, 90_000);
