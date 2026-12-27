@@ -1,0 +1,3 @@
+# the built site, byte for byte
+** -text
+*.wasm -diff
