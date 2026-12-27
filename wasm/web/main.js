@@ -1,5 +1,7 @@
 // The page: says what a browser lacks, loads the runtime, runs the game as the scheduler's first
 // thread inside the Emupedia shell, and hands it the canvas, the input and the data files.
+import { MANIFEST } from './data-root.js';
+
 const status = document.getElementById('status');
 const canvas = document.getElementById('game');
 const landing = document.getElementById('landing');
@@ -49,8 +51,8 @@ async function play() {
 	const [glue, { drive }, files, page, { createCanvasShell }, { shellOptions, followGame }] = await Promise.all([import('./fcop.js'), import('./sched.js'), import('./files.js'), import('./page.js'), import('./shell/canvas-shell.js'), import('./shell-config.js')]);
 	const { createSizer } = await import('./sizer.js');
 	const ex = await glue.default();
-	const list = await fetch('data/manifest.json', { cache: 'no-store' });
-	if (!list.ok) throw new Error(`data/manifest.json: HTTP ${list.status}`);
+	const list = await fetch(MANIFEST, { cache: 'no-store' });
+	if (!list.ok) throw new Error(`${MANIFEST}: HTTP ${list.status}`);
 	const entries = await list.json();
 	// (the game writes files only once it runs, when the shell below is made)
 	files.configure({ memory: ex.memory, arrived: glue.file_arrived, failed: glue.file_failed, changed: new Map(entries.map(([path, , stamp]) => [path, stamp])), problem: (error) => shell.storageProblem(error) });

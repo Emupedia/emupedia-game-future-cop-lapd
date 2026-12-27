@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { privateFolders } from './tools/private.mjs';
 
 const BINDGEN = '0.2.129'; // the version of the wasm-bindgen crate (wasm/runtime)
 
@@ -36,7 +37,10 @@ if (!bindgen.endsWith(BINDGEN)) fail(`wasm-bindgen ${BINDGEN} is needed, found: 
 const merge = process.env.BINARYEN ? join(process.env.BINARYEN, 'wasm-merge') : 'wasm-merge';
 
 run('cargo', ['run', '--release', '--features', 'translate', '--bin', 'translate', '--', exe, game]);
-run('cargo', ['build', '--release', ...features], runtime);
+// Rust writes source paths into the program: rename the folders of this computer in them. (Given
+// with --config, the flags add to those of runtime/.cargo/config.toml; RUSTFLAGS would replace them.)
+const remap = privateFolders(root).map(([folder, name]) => `--remap-path-prefix=${folder}=${name}`);
+run('cargo', ['build', '--release', ...features, '--config', `target.wasm32-unknown-unknown.rustflags=${JSON.stringify(remap)}`], runtime);
 const target = JSON.parse(read('cargo', ['metadata', '--format-version', '1', '--no-deps'], runtime)).target_directory;
 
 rmSync(site, { recursive: true, force: true });

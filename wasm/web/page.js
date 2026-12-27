@@ -1,4 +1,6 @@
 // What the runtime asks of the page. main.js says what to do with it.
+import { DATA_ROOT } from './data-root.js';
+
 let onExit = (code) => console.log(`the game ended (${code})`);
 let shown = () => {};
 
@@ -40,7 +42,7 @@ export function movie_play(pointer, length, volume) {
 	movieVolume = volume;
 	movie.volume = volume * heard();
 	movie.onerror = () => (failed = true);
-	movie.src = `data/${path.split('/').map(encodeURIComponent).join('/')}`;
+	movie.src = `${DATA_ROOT}${path.split('/').map(encodeURIComponent).join('/')}`;
 	// over the game's picture in the shell's frame, under its bar
 	const game = document.getElementById('game');
 	if (game?.parentElement?.classList.contains('frame')) game.after(movie);

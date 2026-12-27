@@ -89,7 +89,8 @@ Next:
       `Widescreen` in the game's key (default on), applies at OK
 - [x] Widescreen checked by the user: split screen, fullscreen, fast movement (2026-10-26)
 - [ ] Highlight of what the Action button would work on (`highlight.rs`, 2026-12-27; "Highlight
-  Interactables" in Preferences; checked in the browser, to be checked by the user natively)
+  Interactables" in Preferences; a steady, see-through green; checked in the browser, to be checked by
+  the user natively)
 - [ ] PlayStation look in Glide (`light.rs`, 2026-11-04; to be checked by the user):
   - Texture Coloring: light above the texture's own brightness (byte 0x80 = 1.0, up to
     2.0: lamps, flashes) as the software renderer and the PlayStation show it; the game's
@@ -887,8 +888,7 @@ Done (plan 2, the menu, and a first step into missions): the native platform lay
 runs merged with the translated game (`wasm/runtime`, `wasm/build.mjs`); `src/host/` gives it the browser's clock, its threads as paused
 stacks (JSPI, `wasm/web/sched.js`) and files fetched as opened (`wasm/tools/serve.mjs`); the main menu and
 its dialogs work in Chrome with mouse and keyboard (`wasm/test/menu.mjs`). `tests/web_rules.rs` keeps the
-platform layer asking `host` for clocks, threads and files. Missions render (depth buffer alone, no depth
-attachment) at the screen's frame rate (`fps::matching`, the page measures it; pictures in between, as
+platform layer asking `host` for clocks, threads and files. Missions render, with the graphics effects, at the screen's frame rate (`fps::matching`, the page measures it; pictures in between, as
 natively), with sound (the page's Web Audio, `page.js`, from the first click or key). The game's threads
 give the page a turn every 8 ms of loading (`window_web::breathe`, loop countdown 10,000), so sound keeps
 coming while a mission loads.
@@ -900,7 +900,7 @@ Open:
       first mission and crashed in play; with the jump tables proven (15 left, 11,645 locals) the peak is
       1.5 GB. Watch it when the translator changes; one local per value is what is left to cut.
 - [ ] Plan 3: missions in the browser, tested through (Precinct Assault starts; a whole mission not yet
-      played through). No depth attachment, so no effects, in the browser (`glide::gbuffer`).
+      played through).
       - Guest memory layout: a low or null guest access succeeds in linear memory (native faults).
       - Loops closed by indirect jumps or tail calls have no countdown: check none spins.
       - Host reads stay inside the guest (the test build asserts it): true on the menu, check in missions.
@@ -915,7 +915,10 @@ Open:
       `wasm/web/shell-config.js`): the bar and panel, volume, Scale, aspect, screen effects, Saved Data, and the
       game's volumes, frame rate and keys, one value with its Preferences (`platform::shell`, applied at the
       game's message pumps). `wasm/test/shell.mjs`.
-- [ ] Later: menu music, gamepads, comparing real play, publishing, effects.
+- [x] Publishing: `wasm/publish.mjs` writes the built site into `docs/` (checked by
+      `wasm/test/published.mjs`). The page fetches the game data from its own path on the same host, so
+      the data has to be published there too.
+- [ ] Later: menu music, gamepads, comparing real play.
 - Known: an x87 add or multiply of two NaNs may keep the other NaN's payload than the machine code.
 - Minor: the 50,000-locals check does not count the parameter; `translate`'s refusal prints the expected
   SHA-256 as if it were the file's and a failed run leaves older output; `heap_top` sits under `alloc`'s

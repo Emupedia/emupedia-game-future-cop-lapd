@@ -26,6 +26,8 @@ derived from the EXE** (translated code, extracted data). `game_files/` is git-i
 
 - `docs/` is reserved for the built browser site (GitHub Pages), as in the other ports: put no
   documents there. Design notes and plans go in `wasm/docs/`, screenshots in `assets/screenshots/`.
+  `wasm/publish.mjs` writes it (wasm/README.md). It holds the game's program translated to
+  WASM, published by design (2026-12-25): the one thing derived from the EXE that is committed.
 - `data/symbols.txt`: what we know about the game's functions and data, by address (name,
   description; "?" marks guesses). Keep it current when something new is understood.
 - `src/image.rs`: the EXE's sections and imports; `data/functions.json` and `data/symbols.txt`
@@ -569,14 +571,14 @@ derived from the EXE** (translated code, extracted data). `game_files/` is git-i
   then x y z pad i16) blended into our guest memory at 0x7e000000
   (`anim::SCRATCH`), the frame's table entries pointed there while drawn. M2C has only parts.
   Another model in the record or a record not drawn in the last frames: no blend.
-- `highlight.rs`: a soft, pulsing light on what a press of Action would work on (REG_DWORD
+- `highlight.rs`: a steady, see-through green on what a press of Action would work on (REG_DWORD
   `HighlightInteractables`, default on, `FCOP_HIGHLIGHT=0/1`, box in Preferences). The game asks
   for a fresh press (robot data +0x40 == 0) only in the claim of a turret (kind 36), a lift (10),
   the script boxes [0x4a05ac], touch triggers (14, 38) and a mechanism (32); hooks on those watch
   (never change them) whether the other conditions hold for a local player, and facing (60
   degrees, or right over it). Lit: the thing; for a box or trigger the lift, prop (11) or beacon
   (30) with a model at it, else the floor tiles under it. `model_draw` notes a lit thing's display
-  list records (terrain tiles too), `walk.rs` tells `glide`, whose shader brightens them.
+  list records (terrain tiles too), `walk.rs` tells `glide`, whose shader tints them green.
   Only with Glide in precise mode. Actors exist only near the player, so the prop is looked for
   when the touch happens.
 - `fps.rs`: the mission frame rate. The game's logic stays at its 8 ticks a frame (clock:

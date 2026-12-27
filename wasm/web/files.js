@@ -1,6 +1,8 @@
 // The page's side of the runtime's files (src/host/web/fs.rs): a data file is fetched when the
 // game first reads it, and kept in the browser's cache under its size and time of change. What
 // the game writes (saves, settings) is kept in the browser's storage, for the next visit.
+import { DATA_ROOT } from './data-root.js';
+
 let memory;
 let arrived;
 let failed;
@@ -11,7 +13,7 @@ const failed_to_keep = new Set(); // the files it last refused
 const KEPT = 'fcop-file:'; // (the origin's storage is shared with its other pages)
 let changed = new Map(); // path -> when the server's file last changed
 let fetcher = async (path) => {
-	const response = await fetch(`data/${encoded(path)}`);
+	const response = await fetch(`${DATA_ROOT}${encoded(path)}`);
 	if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
 	return new Uint8Array(await response.arrayBuffer());
 };

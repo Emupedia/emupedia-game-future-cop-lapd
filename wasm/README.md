@@ -40,8 +40,23 @@ node wasm/tools/serve.mjs --data <game folder>    # then open http://127.0.0.1:8
 ```
 
 Chrome or Edge 137 or newer. The built site contains the game's program, so `wasm/build/` is not
-committed. It also carries the Emupedia Shell, which is under the GPL (version 2 or later); this project
+committed (only the published copy in `docs/` is). It also carries the Emupedia Shell, which is under the GPL (version 2 or later); this project
 is MIT. The server only reads your folder and listens on this computer only.
+
+## Publishing
+
+```sh
+FCOP_EXE=<FCopLAPD.exe> node wasm/build.mjs       # without --test
+node wasm/publish.mjs --data <the published game data> --data-root /<its path>/
+FCOP_DATA=<the published game data> node wasm/test/published.mjs
+```
+
+`publish.mjs` writes the site into `docs/`, which GitHub Pages serves: the page, the game's program, the list of
+the data files and `404.html`. The game data is not in it: the page fetches it from `--data-root` on the same
+host. (In Git Bash put `MSYS_NO_PATHCONV=1` before the command, or the path is turned into a Windows one.) The
+list carries each file's size and time, so publish again when the data changes. The build renames the folders
+of the computer that builds in the paths Rust writes into the program, and a site that still names one is
+refused.
 
 ## Smaller movies
 
