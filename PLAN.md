@@ -962,10 +962,18 @@ Open:
 - [x] The pause menu's "Abort Game" reads "Quit Mission", 2026-12-27.
 - [x] The renderer picked on the bar takes over while a mission is played, both ways
       (`platform/shell.rs`, `wasm/test/renderer.mjs`), 2026-12-27.
+- [x] The program is kept in the browser's cache storage like the data files (the site's own
+      caching lasts ten minutes, so later visits fetched its 7 MB again), 2026-12-27.
+- [x] The dialogs' lettering is solid pixels, its capitals 8 high as the main menu's (it was
+      smaller and half covered at its edges: blurred when scaled), narrower where too wide
+      (`skin.rs`); the gamma slider as wide as its group, right under its name
+      (`extend::gamma_row`), 2026-12-27.
 - [x] In the software renderer the gun's flashes and explosions were static, from the day the
       pages load with the 3D renderer on: one loader (0x4483d0) keeps one renderer's version
       only, and the software one's is put back after it (`extend::for_software`, the flashes
-      checked in `renderer.mjs`), 2026-12-27.
+      checked in `renderer.mjs`), 2026-12-27. Every other place the game builds data per renderer
+      was checked then: the colour tables, pop-up pictures and text colours differ only on a 565
+      screen, and ours is always 555.
 - [x] Going to the software renderer from a paused or a played mission showed a black picture
       first (its screen is blank until it draws): the held one stays until then (`Gl::frame`),
       2026-12-27.

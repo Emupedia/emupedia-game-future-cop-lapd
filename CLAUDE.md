@@ -835,7 +835,8 @@ by `wasm/tools/landing-art.mjs`.) `game_files/` is git-ignored.
   dialogs look like the main menu (`skin.rs` reads it from the player's `febmp.bin` at run time:
   drawn by the nearest pixel as the menu, rounded, framed like the menu's weapon pictures;
   a count and then 16-bit BMPs, plate 64, button 81/82, arrows 124/125; lettering Orbitron via
-  `ab_glyph`; `skinned.rs` draws: plate (the handles stay the main menu's alone), pill buttons gold
+  `ab_glyph` as solid pixels (each letter on whole pixels, a blank column between), capitals 8
+  high as the main menu's, narrower where too wide; `skinned.rs` draws: plate (the handles stay the main menu's alone), pill buttons gold
   when pointed at or chosen by pad, dark fields). The game's "3DFX Options" group is titled
   "Video Preferences"; the browser offers the renderer too (Software, or WebGL2 = `Group` 3Dfx),
   from the main menu, a paused mission and the bar (`shell_renderer`, applied while nothing is
@@ -848,10 +849,11 @@ by `wasm/tools/landing-art.mjs`.) `game_files/` is git-ignored.
   it loads) with the 3D renderer on: the loaders 0x451160, 0x4483d0, 0x435a10 are hooked
   (`extend::load_pages`) to always do both, else a mission begun in software and switched in a
   pause showed nothing textured (checked both ways mid-mission, from a software start,
-  `renderer.mjs`). 0x4483d0 keeps its two effect pages ([0x50e2d8]) and colour tables
-  ([0x4a2c04]) for one renderer only (indexed and 565, or 16-bit and 1555): after it ran as with
-  the 3D one, the software renderer's are put back (`extend::for_software`; static in gun
-  flashes and explosions before). With the software renderer Preferences put
+  `renderer.mjs`). 0x4483d0 keeps its two effect pages ([0x50e2d8]) for one renderer only
+  (indexed, or 16-bit): after it ran as with the 3D one, the software renderer's are put back
+  (`extend::for_software`; static in gun flashes and explosions before). The other data the game
+  converts per renderer (its colour tables, the pop-up pictures, the 16 text colours) only
+  differs on a 565 screen; ours is always 555. With the software renderer Preferences put
   the game's own display controls in the right column (`software_layout`). `extend.rs` is
   where our own
   settings go: change a template before it is built (`adjust`), fill our controls after the

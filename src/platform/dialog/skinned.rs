@@ -35,11 +35,11 @@ impl Canvas {
 }
 
 /// Text in the menu's lettering, centred vertically in `r`: from its left (0), in its middle (1)
-/// or to its right (2); drawn closer, then smaller, where it would not fit.
-fn words(cv: &mut Canvas, r: [i32; 4], s: &str, colour: u32, align: u8, size: f32) {
+/// or to its right (2); in narrower letters where it would not fit.
+fn words(cv: &mut Canvas, r: [i32; 4], s: &str, colour: u32, align: u8) {
     let room = (r[2] - r[0]) as f32;
-    let (size, space) = skin::fit(s, room, size);
-    let w = skin::width(s, size, space);
+    let squeeze = skin::fit(s, room);
+    let w = skin::width(s, squeeze);
     let x = match align {
         1 => r[0] as f32 + (room - w) / 2.0,
         2 => r[2] as f32 - w,
@@ -47,7 +47,7 @@ fn words(cv: &mut Canvas, r: [i32; 4], s: &str, colour: u32, align: u8, size: f3
     };
     let keep = cv.clip;
     cv.clip = [(r[0] - 1).max(keep[0]), (r[1] - 3).max(keep[1]), (r[2] + 1).min(keep[2]), (r[3] + 3).min(keep[3])];
-    skin::draw(s, x, (r[1] + r[3]) as f32 / 2.0, size, space, |px, py, a| {
+    skin::draw(s, x, (r[1] + r[3]) as f32 / 2.0, squeeze, |px, py, a| {
         if a > 0 {
             cv.put(px, py, (a as u32) << 24 | colour & 0x00ff_ffff);
         }
@@ -100,7 +100,7 @@ fn pill(cv: &mut Canvas, art: &Art, r: [i32; 4], hot: bool) {
 /// A title in its own dark field, as the menu's "CRIME WAR".
 fn heading(cv: &mut Canvas, r: [i32; 4], s: &str) {
     well(cv, r, RIM);
-    words(cv, inset(r, 3), s, TEXT, 1, 11.0);
+    words(cv, inset(r, 3), s, TEXT, 1);
 }
 
 /// The menu's metal plate over a dialog's place. (Its handles are the main menu's alone.)
@@ -130,7 +130,7 @@ fn control(cv: &mut Canvas, d: &Dialog, art: &Art, k: usize) {
         Kind::Push { .. } => {
             pill(cv, art, r, lit);
             // (clear of the round ends)
-            words(cv, [r[0] + 8, r[1], r[2] - 8, r[3]], &text, if lit { GOLD } else { fg }, 1, 9.0);
+            words(cv, [r[0] + 8, r[1], r[2] - 8, r[3]], &text, if lit { GOLD } else { fg }, 1);
         }
         Kind::Check { .. } | Kind::Radio { .. } => {
             let y = (r[1] + r[3] - 11) / 2;
@@ -140,11 +140,11 @@ fn control(cv: &mut Canvas, d: &Dialog, art: &Art, k: usize) {
             if c.check != 0 {
                 cv.fill(inset(b, 3), MARK);
             }
-            words(cv, [r[0] + 16, r[1], r[2], r[3]], &text, if lit { GOLD } else { fg }, 0, 8.0);
+            words(cv, [r[0] + 16, r[1], r[2], r[3]], &text, if lit { GOLD } else { fg }, 0);
         }
         Kind::Group => {
             well(cv, [r[0], r[1] + 4, r[2], r[3]], RIM);
-            words(cv, [r[0] + 4, r[1] + 7, r[2] - 4, r[1] + 17], &text, HEAD, 1, 9.0);
+            words(cv, [r[0] + 4, r[1] + 7, r[2] - 4, r[1] + 17], &text, HEAD, 1);
         }
         Kind::Static if c.id == PAUSED_LABEL => heading(cv, [r[0] - 4, r[1] - 4, r[2] + 4, r[3] + 5], &text),
         Kind::Static => {
@@ -175,13 +175,17 @@ fn control(cv: &mut Canvas, d: &Dialog, art: &Art, k: usize) {
                     t[0] += size + 3;
                 }
             }
+            // (centred words clear of what stands beside them: an action's name between key boxes)
+            if align == 1 && !boxed {
+                t = [t[0] + 2, t[1], t[2] - 2, t[3]];
+            }
             if c.style & 0x200 != 0 || boxed {
-                words(cv, t, &text, fg, align, 8.0);
+                words(cv, t, &text, fg, align);
             } else {
                 // top-aligned, one line per line of text
                 for (n, line) in text.lines().enumerate() {
-                    let y = t[1] + n as i32 * 9;
-                    words(cv, [t[0], y, t[2], y + 9], line, fg, align, 8.0);
+                    let y = t[1] + n as i32 * 10;
+                    words(cv, [t[0], y, t[2], y + 9], line, fg, align);
                 }
             }
         }
@@ -209,7 +213,7 @@ fn control(cv: &mut Canvas, d: &Dialog, art: &Art, k: usize) {
                 typed_text(cv, w, &c.text, d.focus == Some(k), *whole, fg);
             } else {
                 let t = items.get(*sel as usize).map_or(String::new(), |t| t.0.to_uppercase());
-                words(cv, [f[0] + 5, f[1], left - 2, f[3]], &t, fg, 0, 8.0);
+                words(cv, [f[0] + 5, f[1], left - 2, f[3]], &t, fg, 0);
             }
         }
         Kind::Track { lo, hi, pos } => {
@@ -233,7 +237,7 @@ fn rows(cv: &mut Canvas, r: [i32; 4], items: &[(String, u32)], sel: i32, top: i3
             cv.fill([r[0], y, r[2], y + ROW], SELECT);
         }
         let shown = if capitals { t.to_uppercase() } else { t.clone() };
-        words(cv, [r[0] + 3, y, r[2] - 2, y + ROW], &shown, fg, 0, 8.0);
+        words(cv, [r[0] + 3, y, r[2] - 2, y + ROW], &shown, fg, 0);
     }
 }
 

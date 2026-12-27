@@ -99,6 +99,10 @@ const MOUSE_TURN_LABEL: u32 = FIRST_OURS + 0xfb;
 const MOUSE_TURN: u32 = FIRST_OURS + 0xfc;
 /// Its gamma slider (shown with Glide); the game reads it only when Glide starts.
 const GAMMA: u32 = 1118;
+/// Its name above it, and "Min" and "Max" under it.
+const GAMMA_LABEL: u32 = 1112;
+const GAMMA_MIN: u32 = 1127;
+const GAMMA_MAX: u32 = 1128;
 /// The game's gamma: slider position * [GAMMA_SCALE] - [GAMMA_BASE] (doubles, as 0x43a540).
 const GAMMA_SCALE: Us = Us(0x484678);
 const GAMMA_BASE: Us = Us(0x484680);
@@ -426,16 +430,11 @@ const MALLOC: Us = Us(0x477c80);
 
 /// Of the loaders, the one (0x4483d0, in `PAGE_LOADERS`) that keeps its data for one renderer
 /// only: its two pages of effects (the gun's flashes...) stay indexed for the software renderer
-/// and become 16-bit for the 3D one, and their colour tables are in the screen's format or 1555.
+/// and become 16-bit for the 3D one. (Its colour tables, and the game's other pictures and text
+/// colours, differ only on a 565 screen: ours is always 555, `ddraw.rs`.)
 const EFFECT_LOADER: usize = 1;
-/// Its two pages' addresses, its effects' count and their tables: per effect 4 bytes and 64
-/// levels of 256 colours.
+/// Its two pages' addresses.
 const EFFECT_PAGES: Us = Us(0x50e2d8);
-const EFFECT_COUNT: Us = Us(0x4a2c00);
-const EFFECT_TABLES: Us = Us(0x4a2c04);
-const EFFECT_TABLE: u32 = 4 + 64 * 512;
-/// A byte: the screen's colours are 565, not 555.
-const SCREEN_565: Us = Us(0x511ee0);
 
 /// Where the two indexed pages are in the loader's data: behind the effects' descriptors and
 /// palettes.
@@ -446,29 +445,14 @@ fn effect_pages(data: u32) -> u32 {
     palettes + count * 0x204 + 0x10
 }
 
-/// A 1555 colour as a 565 screen's table has it: the top bit in green's lowest.
-fn to_565(colour: u16) -> u16 {
-    (colour & 0x7fe0) << 1 | (colour >> 10) & 0x20 | colour & 0x1f
-}
-
-/// The loader's data as it makes it for the software renderer, after it made the 3D one's: the
-/// 3D renderer has its textures by then and reads neither.
+/// The pages as the loader makes them for the software renderer, after it made the 3D one's: the
+/// 3D renderer has its textures by then and reads them no more.
 fn for_software(indexed: &[u8]) {
     let m = mem();
     let pages = m.rd32(EFFECT_PAGES.at());
-    if pages == 0 {
-        return;
-    }
-    m.slice(pages, indexed.len()).copy_from_slice(indexed);
-    m.wr32(EFFECT_PAGES.at() + 4, pages + 0x10000);
-    if m.rd8(SCREEN_565.at()) == 0 {
-        return;
-    }
-    for effect in 0..m.rd32(EFFECT_COUNT.at()) {
-        let table = m.rd32(EFFECT_TABLES.at()) + effect * EFFECT_TABLE + 4;
-        for at in (table..table + EFFECT_TABLE - 4).step_by(2) {
-            m.wr16(at, to_565(m.rd16(at)));
-        }
+    if pages != 0 {
+        m.slice(pages, indexed.len()).copy_from_slice(indexed);
+        m.wr32(EFFECT_PAGES.at() + 4, pages + 0x10000);
     }
 }
 
@@ -578,12 +562,12 @@ pub fn adjust(template: u32, t: &mut Template) {
         let text = if crate::platform::gamepad::secondary_editing() { "Primary bindings..." } else { "Secondary bindings..." };
         t.items.push(Item { class: Class::Button, id: GAMEPAD_SECONDARY, text: text.into(), style: VISIBLE | TABSTOP, ex_style: 0, rect: [t.rect[2] / 2 - 60, 30, 120, 14] });
         t.items.push(Item { class: Class::Static, id: u32::MAX, text: "Save changes with OK before switching".into(), style: VISIBLE | 1, ex_style: 0, rect: [t.rect[2] / 2 - 80, 45, 160, 8] });
-        let width = t.rect[2] * 28 / 100;
+        let width = t.rect[2] * 24 / 100;
         for (index, id) in PLAYER_DEVICES.into_iter().enumerate() {
-            let x = if index == 0 { t.rect[2] * 135 / 1000 } else { t.rect[2] * 600 / 1000 };
+            let x = if index == 0 { t.rect[2] * 135 / 1000 } else { t.rect[2] * 625 / 1000 };
             t.items.push(Item { class: Class::ComboBox, id, text: String::new(), style: VISIBLE | TABSTOP | 3, ex_style: 0, rect: [x, 14, width, 80] });
         }
-        let width = t.rect[2] * 16 / 100;
+        let width = t.rect[2] * 22 / 100;
         t.items.push(Item { class: Class::ComboBox, id: GLYPH_STYLE, text: String::new(), style: VISIBLE | TABSTOP | 3, ex_style: 0, rect: [(t.rect[2] - width) / 2, 14, width, 65] });
     }
     if template == PROFILE {
@@ -660,6 +644,7 @@ pub fn adjust(template: u32, t: &mut Template) {
             }
             t.rect[3] += LIGHT_ROWS + ADVANCED_ROWS;
         }
+        gamma_row(t);
         let place = |id: u32| t.items.iter().find(|i| i.id == id).map(|i| i.rect);
         let (Some(label), Some(combo)) = (place(PROCESSOR_LABEL), place(PROCESSOR_COMBO)) else { return };
         let filtering = place(FILTERING);
@@ -720,6 +705,29 @@ pub fn adjust(template: u32, t: &mut Template) {
             software_layout(t);
         }
         close_up(t);
+    }
+}
+
+/// The game gives its gamma slider 64 of its group's 137 units, well under its name. Here it is
+/// as wide as the group and right below the name, with "Min" and "Max" under its ends; the group
+/// is that much shorter.
+fn gamma_row(t: &mut Template) {
+    let place = |id| t.items.iter().find(|i| i.id == id).map(|i| i.rect);
+    let (Some(group), Some(label), Some(slider)) = (place(OPTIONS_GROUP), place(GAMMA_LABEL), place(GAMMA)) else { return };
+    let (right, top) = (group[0] + group[2] - 7, label[1] + label[3]);
+    let up = slider[1] + slider[3] - (top + 10);
+    for i in &mut t.items {
+        match i.id {
+            GAMMA_LABEL => i.rect[2] = right - i.rect[0],
+            GAMMA => i.rect = [slider[0], top, right - slider[0], 10],
+            GAMMA_MIN => i.rect[1] = top + 11,
+            GAMMA_MAX => {
+                i.rect = [right - 25, top + 11, 25, 8];
+                i.style |= 2; // (SS_RIGHT)
+            }
+            OPTIONS_GROUP => i.rect[3] -= up,
+            _ => {}
+        }
     }
 }
 
@@ -1353,16 +1361,6 @@ pub fn ok(d: &mut Dialog) {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn a_555_colour_keeps_its_bits_in_565() {
-        use super::to_565;
-        assert_eq!(to_565(0xffff), 0xffff);
-        assert_eq!(to_565(0x7c00), 0xf800); // red
-        assert_eq!(to_565(0x03e0), 0x07c0); // green
-        assert_eq!(to_565(0x001f), 0x001f); // blue
-        assert_eq!(to_565(0x8000), 0x0020); // the top bit
-    }
-
     use super::*;
 
     #[test]
@@ -1452,6 +1450,26 @@ mod tests {
         // and they stay so
         cancel_left(&mut t);
         assert_eq!(rect(&t, 1002), [7, 139, 50, 14]);
+    }
+
+    #[test]
+    fn the_gamma_slider_fills_its_group_right_under_its_name() {
+        let item = |id, rect| Item { class: Class::Button, id, text: String::new(), style: VISIBLE, ex_style: 0, rect };
+        // as the game's Preferences has them
+        let items = vec![item(OPTIONS_GROUP, [132, 47, 137, 70]), item(GAMMA_LABEL, [138, 75, 74, 8]), item(GAMMA, [138, 87, 64, 15]), item(GAMMA_MIN, [138, 103, 29, 8]), item(GAMMA_MAX, [189, 103, 22, 8])];
+        let mut t = Template { style: 0, title: String::new(), rect: [0, 0, 277, 158], font: None, items };
+        gamma_row(&mut t);
+        let at = |id| t.items.iter().find(|i| i.id == id).unwrap();
+        // the name as wide as the slider, for its letters at the menu's size
+        assert_eq!(at(GAMMA_LABEL).rect, [138, 75, 124, 8]);
+        // from its name's left edge to the group's inner right one, right below the name
+        assert_eq!(at(GAMMA).rect, [138, 83, 124, 10]);
+        // "Min" and "Max" under its ends
+        assert_eq!(at(GAMMA_MIN).rect, [138, 94, 29, 8]);
+        assert_eq!(at(GAMMA_MAX).rect, [237, 94, 25, 8]);
+        assert_eq!(at(GAMMA_MAX).style & 3, 2, "to the right");
+        // the group no taller than what is left in it needs
+        assert_eq!(at(OPTIONS_GROUP).rect[3], 61);
     }
 
     #[test]
