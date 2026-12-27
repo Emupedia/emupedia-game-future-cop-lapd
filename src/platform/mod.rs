@@ -54,6 +54,8 @@ pub mod savestate;
 pub mod shell;
 pub mod shadows;
 pub mod stats;
+pub mod sw_raster;
+pub mod sw_walk;
 pub mod touchpad;
 pub mod user32;
 pub mod terrain;
@@ -823,6 +825,12 @@ fn find_import(dll: &str, name: &str) -> Option<&'static Import> {
 /// Game functions replaced by our own (`jit::compile`).
 pub const HOOKS: &[(crate::ver::Us, crate::rt::Hook)] = &[
     (walker::GLIDE_WALKER, walker::draw_glide),
+    (dialog::extend::PAGE_LOADERS[0], dialog::extend::load_pages::<0>),
+    (dialog::extend::PAGE_LOADERS[1], dialog::extend::load_pages::<1>),
+    (dialog::extend::PAGE_LOADERS[2], dialog::extend::load_pages::<2>),
+    (sw_raster::POLYGON, sw_raster::polygon),
+    (sw_walk::WALKER, sw_walk::walker),
+    (sw_walk::COPY, sw_walk::copy),
     (wide::TERRAIN_VERTEX, wide::terrain_vertex),
     (terrain::BLOCK_VERTICES, terrain::block_vertices),
     (terrain::GROUP_TILES, terrain::group_tiles),

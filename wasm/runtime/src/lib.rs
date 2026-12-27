@@ -53,6 +53,12 @@ pub fn shell_state() -> Option<String> {
     shell::state()
 }
 
+/// The software renderer (0) or the 3D one (1); taken in the menu or a paused mission.
+#[wasm_bindgen]
+pub fn shell_renderer(renderer: u8) {
+    shell::push(Change::Renderer(renderer));
+}
+
 /// Effects (0), music (1) or movie (2) volume, 0...127.
 #[wasm_bindgen]
 pub fn shell_volume(which: u8, value: u8) {
@@ -69,6 +75,19 @@ pub fn shell_frame_rate(rate: Option<u32>) {
 #[wasm_bindgen]
 pub fn shell_mouse_turn(percent: u32) {
     shell::push(Change::MouseTurn(percent));
+}
+
+/// Whether a mission uses the mouse at all ("Steer with": Mouse or Keyboard).
+#[wasm_bindgen]
+pub fn shell_use_mouse(on: bool) {
+    shell::push(Change::UseMouse(on));
+}
+
+/// What mouse button 0...4 (left, right, middle, back, forward) does beside the keys: a player's
+/// (0, 1) times 15 plus the action, or less than 0 for nothing.
+#[wasm_bindgen]
+pub fn shell_mouse_bind(button: u8, action: i32) {
+    shell::push(Change::MouseBind { button, action: u8::try_from(action).ok() });
 }
 
 /// The keyboard key of player 1 (0) or 2's action, 0 for none.

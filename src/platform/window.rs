@@ -453,7 +453,7 @@ pub fn show_texture(tex: glow::Texture, w: u32, h: u32, gamma: f32) {
     with_host(|host| {
         if let Some(gl) = &mut host.app.gl {
             super::stats::picture();
-            gl.shown = (tex, w, h, false, gamma);
+            gl.show(tex, w, h, gamma);
             let begin = std::time::Instant::now();
             host.app.draw();
             super::framelog::shown(begin);

@@ -1,8 +1,8 @@
 //! One function's WebAssembly body from its cleaned-up Cranelift IR: one local per value,
-//! control flow nested as `shape` says (a function that cannot nest runs a `br_table` loop over
-//! its blocks).
+//! control flow nested as `shape` says (where a loop has several ways in, a `br_table` switch
+//! before them).
 
-use super::shape::{Shape, shape};
+use super::shape::{Node, Shape, shape};
 use super::{HELPERS, NS_HELPER};
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift_codegen::ir::{Block, BlockArg, BlockCall, ExternalName, Function, GlobalValueData, Inst, InstructionData, Opcode, Type, Value, ValueDef, types};
@@ -21,8 +21,8 @@ pub struct Indices {
 pub struct Body {
     pub function: wasm_encoder::Function,
     pub locals: usize,
-    /// its blocks could not be nested
-    pub tangled: bool,
+    /// the switches needed where its blocks could not be nested: each one's number of ways
+    pub switches: Vec<usize>,
 }
 
 pub fn vt(t: Type) -> ValType {
@@ -38,12 +38,7 @@ pub fn vt(t: Type) -> ValType {
 /// The body of `f`; Err names an operation the writer does not know.
 pub fn body(f: &Function, ix: &Indices) -> Result<Body, String> {
     let mut tr = Tr::new(f, ix);
-    let tangled = !tr.shape.reducible;
-    if tangled {
-        tr.do_dispatch();
-    } else {
-        tr.do_tree(tr.shape.order[0]);
-    }
+    tr.do_tree(0);
     if let Some(what) = tr.unhandled {
         return Err(what);
     }
@@ -54,15 +49,15 @@ pub fn body(f: &Function, ix: &Indices) -> Result<Body, String> {
     // the validator sees a way past the last block
     function.instruction(&W::Unreachable);
     function.instruction(&W::End);
-    Ok(Body { function, locals: tr.locals.len(), tangled })
+    let switches = (0..tr.shape.nodes.len()).filter(|&v| tr.shape.nodes[v] == Node::Switch).map(|v| tr.shape.edges[v].len()).collect();
+    Ok(Body { function, locals: tr.locals.len(), switches })
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Label {
-    Block(Block),
-    Loop(Block),
+    Block(usize),
+    Loop(usize),
     If,
-    Dispatch,
 }
 
 struct Tr<'a> {
@@ -72,8 +67,8 @@ struct Tr<'a> {
     locals: Vec<ValType>,
     code: Vec<W<'static>>,
     shape: Shape,
-    dispatching: bool,
-    next_local: u32,
+    /// each switch node's local: the number of the way to take there
+    numbers: HashMap<usize, u32>,
     labels: Vec<Label>,
     /// an operation the writer does not know (the first one met)
     unhandled: Option<String>,
@@ -83,10 +78,11 @@ impl<'a> Tr<'a> {
     fn new(f: &'a Function, ix: &'a Indices) -> Self {
         let shape = shape(f);
         // one local per value; the CPU pointer is the parameter
-        let entry = shape.order[0];
+        let entry = f.layout.entry_block().expect("a function without blocks");
         let mut local = HashMap::from([(f.dfg.block_params(entry)[0], 0)]);
         let mut locals = Vec::new();
-        for &b in &shape.order {
+        for &v in &shape.order {
+            let Node::Block(b) = shape.nodes[v] else { continue };
             let params = if b == entry { &[] } else { f.dfg.block_params(b) };
             let results = f.layout.block_insts(b).flat_map(|i| f.dfg.inst_results(i));
             for &v in params.iter().chain(results) {
@@ -96,7 +92,12 @@ impl<'a> Tr<'a> {
                 });
             }
         }
-        Tr { f, ix, local, locals, code: Vec::new(), shape, dispatching: false, next_local: 0, labels: Vec::new(), unhandled: None }
+        let mut numbers = HashMap::new();
+        for (v, _) in shape.nodes.iter().enumerate().filter(|(_, n)| **n == Node::Switch) {
+            locals.push(ValType::I32);
+            numbers.insert(v, locals.len() as u32);
+        }
+        Tr { f, ix, local, locals, code: Vec::new(), shape, numbers, labels: Vec::new(), unhandled: None }
     }
 
     fn depth(&self, l: Label) -> u32 {
@@ -104,10 +105,10 @@ impl<'a> Tr<'a> {
         (self.labels.len() - 1 - at) as u32
     }
 
-    fn do_tree(&mut self, x: Block) {
-        let mut ys: Vec<Block> = self.shape.children.get(&x).map(|c| c.iter().copied().filter(|b| self.shape.merge.contains(b)).collect()).unwrap_or_default();
-        ys.sort_by_key(|b| std::cmp::Reverse(self.shape.rpo[b]));
-        if self.shape.header.contains(&x) {
+    fn do_tree(&mut self, x: usize) {
+        let mut ys: Vec<usize> = self.shape.children[x].iter().copied().filter(|&c| self.shape.merge[c]).collect();
+        ys.sort_by_key(|&c| std::cmp::Reverse(self.shape.rpo[c]));
+        if self.shape.header[x] {
             self.code.push(W::Loop(BlockType::Empty));
             self.labels.push(Label::Loop(x));
             self.node_within(x, &ys);
@@ -118,7 +119,7 @@ impl<'a> Tr<'a> {
         }
     }
 
-    fn node_within(&mut self, x: Block, ys: &[Block]) {
+    fn node_within(&mut self, x: usize, ys: &[usize]) {
         match ys.split_first() {
             Some((&y, rest)) => {
                 self.code.push(W::Block(BlockType::Empty));
@@ -128,36 +129,51 @@ impl<'a> Tr<'a> {
                 self.code.push(W::End);
                 self.do_tree(y);
             }
-            None => self.block_body(x),
+            None => match self.shape.nodes[x] {
+                Node::Start => self.go(x, 0),
+                Node::Block(b) => self.block_body(x, b),
+                Node::Switch => self.switch(x),
+            },
         }
     }
 
-    fn do_dispatch(&mut self) {
-        self.dispatching = true;
-        self.locals.push(ValType::I32);
-        self.next_local = self.locals.len() as u32;
-        let order = self.shape.order.clone();
-        self.code.push(W::I32Const(0));
-        self.code.push(W::LocalSet(self.next_local));
-        self.code.push(W::Loop(BlockType::Empty));
-        self.labels.push(Label::Dispatch);
-        for &b in order.iter().rev() {
+    /// A switch before a loop's ways in: the way its local numbers.
+    fn switch(&mut self, x: usize) {
+        let ways = self.shape.edges[x].len();
+        for _ in 0..ways {
             self.code.push(W::Block(BlockType::Empty));
-            self.labels.push(Label::Block(b));
+            self.labels.push(Label::If);
         }
-        self.code.push(W::LocalGet(self.next_local));
-        let targets: Vec<u32> = (0..order.len() as u32).collect();
-        self.code.push(W::BrTable(Cow::Owned(targets), 0));
-        for &b in &order {
+        self.code.push(W::LocalGet(self.numbers[&x]));
+        self.code.push(W::BrTable(Cow::Owned((0..ways as u32 - 1).collect()), ways as u32 - 1));
+        for k in 0..ways {
             self.labels.pop();
             self.code.push(W::End);
-            self.block_body(b);
+            self.go(x, k);
         }
-        self.labels.pop();
-        self.code.push(W::End);
     }
 
-    fn branch_to(&mut self, src: Block, call: BlockCall) {
+    /// Goes along node `src`'s `k`th way out.
+    fn go(&mut self, src: usize, k: usize) {
+        let edge = self.shape.edges[src][k].clone();
+        for &(switch, number) in &edge.sets {
+            self.code.push(W::I32Const(number as i32));
+            self.code.push(W::LocalSet(self.numbers[&switch]));
+        }
+        let to = edge.to;
+        if self.shape.rpo[to] <= self.shape.rpo[src] {
+            let d = self.depth(Label::Loop(to));
+            self.code.push(W::Br(d));
+        } else if self.shape.merge[to] {
+            let d = self.depth(Label::Block(to));
+            self.code.push(W::Br(d));
+        } else {
+            self.do_tree(to);
+        }
+    }
+
+    /// `go`, passing the arguments of `call` to the block it is for.
+    fn branch_to(&mut self, src: usize, k: usize, call: BlockCall) {
         let f = self.f;
         let target = call.block(&f.dfg.value_lists);
         let args: Vec<Value> = call.args(&f.dfg.value_lists).map(|a| match a {
@@ -170,20 +186,7 @@ impl<'a> Tr<'a> {
         for &p in f.dfg.block_params(target).iter().rev() {
             self.code.push(W::LocalSet(self.local[&p]));
         }
-        if self.dispatching {
-            self.code.push(W::I32Const(self.shape.rpo[&target] as i32));
-            self.code.push(W::LocalSet(self.next_local));
-            let d = self.depth(Label::Dispatch);
-            self.code.push(W::Br(d));
-        } else if self.shape.rpo[&target] <= self.shape.rpo[&src] {
-            let d = self.depth(Label::Loop(target));
-            self.code.push(W::Br(d));
-        } else if self.shape.merge.contains(&target) {
-            let d = self.depth(Label::Block(target));
-            self.code.push(W::Br(d));
-        } else {
-            self.do_tree(target);
-        }
+        self.go(src, k);
     }
 
     fn get(&mut self, v: Value) {
@@ -261,11 +264,11 @@ impl<'a> Tr<'a> {
         }
     }
 
-    fn block_body(&mut self, b: Block) {
+    fn block_body(&mut self, x: usize, b: Block) {
         let f = self.f;
         let insts: Vec<Inst> = f.layout.block_insts(b).collect();
         for i in insts {
-            self.inst(b, i);
+            self.inst(x, i);
         }
     }
 
@@ -274,7 +277,7 @@ impl<'a> Tr<'a> {
         self.code.push(W::LocalSet(self.local[&r]));
     }
 
-    fn inst(&mut self, b: Block, i: Inst) {
+    fn inst(&mut self, x: usize, i: Inst) {
         use Opcode as O;
         let f = self.f;
         let data = f.dfg.insts[i];
@@ -287,7 +290,7 @@ impl<'a> Tr<'a> {
 
         match data {
             InstructionData::Jump { destination, .. } => {
-                self.branch_to(b, destination);
+                self.branch_to(x, 0, destination);
                 return;
             }
             InstructionData::Brif { blocks, .. } => {
@@ -297,9 +300,9 @@ impl<'a> Tr<'a> {
                 }
                 self.code.push(W::If(BlockType::Empty));
                 self.labels.push(Label::If);
-                self.branch_to(b, blocks[0]);
+                self.branch_to(x, 0, blocks[0]);
                 self.code.push(W::Else);
-                self.branch_to(b, blocks[1]);
+                self.branch_to(x, 1, blocks[1]);
                 self.labels.pop();
                 self.code.push(W::End);
                 return;
@@ -315,10 +318,10 @@ impl<'a> Tr<'a> {
                 // entry 0 is the default, entry k is table entry k - 1
                 let cases: Vec<u32> = (1..all.len() as u32).collect();
                 self.code.push(W::BrTable(Cow::Owned(cases), 0));
-                for &call in &all {
+                for (k, &call) in all.iter().enumerate() {
                     self.labels.pop();
                     self.code.push(W::End);
-                    self.branch_to(b, call);
+                    self.branch_to(x, k, call);
                 }
                 return;
             }

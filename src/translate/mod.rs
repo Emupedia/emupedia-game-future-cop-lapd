@@ -223,6 +223,8 @@ pub struct Report {
     pub proven: usize,
     /// functions whose blocks could not be nested
     pub tangled: Vec<u32>,
+    /// and where they need switches: each switch's number of ways, by function
+    pub switches: BTreeMap<u32, Vec<usize>>,
     pub max_locals: usize,
     /// each guest function's locals: what a frame costs in the engine's first compiler, about
     /// 4 bytes each (a hooked function's is its original's)
@@ -294,7 +296,8 @@ fn translate_here(prog: &Program, smc: &Smc, code: &mut Code, hooks: &[u32], opt
         instructions: prog.fns.values().map(|f| f.ins.len()).sum(),
         tables: prog.fns.values().map(|f| f.tables.len()).sum(),
         proven: prog.fns.values().map(|f| f.proven.len()).sum(),
-        tangled: written.tangled.iter().map(|&p| address[p as usize]).collect(),
+        tangled: written.switches.iter().map(|s| address[s.0 as usize]).collect(),
+        switches: written.switches.iter().map(|s| (address[s.0 as usize], s.1.clone())).collect(),
         max_locals: written.max_locals,
         locals: lifted.slot_of.iter().map(|(&a, &p)| {
             let p = lifted.hooked.iter().find(|h| h.0 == a).map_or(p, |h| h.1);

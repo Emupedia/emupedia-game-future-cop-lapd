@@ -3,7 +3,7 @@
 ## Intent
 
 The pause menu and Preferences look like Windows dialogs in the game's colours. They are to look
-like the main menu: its textured metal plate with the silver handles, rounded blue buttons that
+like the main menu: its textured metal plate, rounded blue buttons that
 turn gold when pointed at, dark inset fields, and lettering like the menu's. Approved from a
 mock-up (2026-12-27).
 
@@ -39,12 +39,12 @@ their case. Text too wide for its place is drawn closer, then smaller.
 
 All the game's dialogs, as they share the drawing code (pause menu, Preferences, Audio, Keyboard,
 Gamepad, Advanced Graphics, Load and Save, messages), on the desktop and in the browser. Where
-controls are and what they do does not change. The handles are drawn outside a dialog where there
-is room for them. Over the main menu the menu is dimmed behind a dialog, so that its own handles
+controls are and what they do does not change. The plate's handles stay the main menu's alone (the
+user's choice after seeing them beside the dialogs). Over the main menu the menu is dimmed behind a dialog, so that its own handles
 do not show around the dialog's.
 
 ## Checking
 
-`wasm/test/pause.mjs`: the handles beside the pause menu, and a button turning gold under the
+`wasm/test/pause.mjs`: no handles beside the pause menu, and a button turning gold under the
 mouse. Unit tests for reading the pictures. The other browser checks must still pass, and the
 screens are looked at.

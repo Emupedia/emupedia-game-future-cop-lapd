@@ -205,6 +205,11 @@ pub fn binding_down(c: &mut Cpu) {
     (c.cf, c.pf, c.zf, c.sf, c.of, c.df) = flags;
     let ours = read(base + SIZE * player + 8 * action);
     let secondary = read(base + 2 * SIZE + SIZE * player + 8 * action);
+    // (the mouse switched off: a button bound as an action's key does nothing either)
+    let mouse = super::mouse::used();
+    if !mouse && game.0 == 0 && super::mouse::BUTTON_KEYS.contains(&game.1) {
+        c.r[EAX] &= !0xff;
+    }
     let game_down = c.r[EAX] & 0xff != 0;
     let game_amount = dinput::binding_amount(dinput::current_pad(player).stick, game);
     let pad = dinput::player_pad(player);
@@ -232,6 +237,14 @@ pub fn binding_down(c: &mut Cpu) {
     }
     if our_down {
         c.r[EAX] = c.r[EAX] & !0xff | 1;
+    }
+    // the mouse's buttons, beside the keys (`mouse.rs`)
+    let at = (player * SLOTS + action) as u8;
+    if mouse && super::mouse::held(super::mouse::buttons(), at, |vk| super::user32::key_down(vk as u8)) {
+        c.r[EAX] = c.r[EAX] & !0xff | 1;
+        if action < ACTIONS {
+            AMOUNTS.lock().unwrap()[player as usize][action as usize] = None;
+        }
     }
 }
 

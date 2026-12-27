@@ -9,14 +9,14 @@
 //! Settings are REG_DWORD/REG_SZ values under the game's own key (`advapi32::FCOP_KEY`).
 
 use crate::ver::Us;
+use std::sync::atomic::{AtomicI32, Ordering};
 use super::template::{Class, Item, Template};
 use super::{Dialog, FIRST_OURS, Kind};
 use crate::platform::{advapi32, mem};
-#[cfg(target_arch = "wasm32")]
 use crate::{platform::guest_call, rt::Cpu};
 
 /// The Preferences dialog and the game's procedure for it.
-const PREFERENCES: u32 = 101;
+pub(super) const PREFERENCES: u32 = 101;
 const PREFERENCES_PROC: Us = Us(0x402030);
 /// Its "Processor Select" label and combo box (the game hides them): our renderer choice goes there.
 const PROCESSOR_LABEL: u32 = 1111;
@@ -27,13 +27,43 @@ const PROCESSOR_COMBO: u32 = 1023;
 const DISPLAY_MODE: u32 = 1021;
 /// Its FullScreen box (the game hides it with Glide): ours goes there.
 const GAME_FULLSCREEN: u32 = 1012;
+/// Its "Texture Coloring" box, the software renderer's.
+const GAME_COLORING: u32 = 1014;
 /// Its "Filtering" box in the 3DFX Options group: our "Widescreen" box goes next to it.
 const FILTERING: u32 = 1013;
 /// Its 3DFX Options group: our frame rate, texture filtering and anti-aliasing go below it.
 const OPTIONS_GROUP: u32 = 1125;
+/// From a label down to the list it names (its height: nothing between them), so that the space
+/// is seen between one setting and the next.
+const LIST_BELOW: i32 = 8;
+/// Preferences from the pause menu: from one label of its left column to the next.
+const PAUSED_ROW: i32 = 21;
 /// Its OK and Cancel buttons: they move down a row for ours.
 const OK: u32 = 1001;
 const CANCEL: u32 = 1002;
+/// The Controller screen's own (the Keyboard and the Gamepad one).
+const CONTROLLER_OK: u32 = 1027;
+const CONTROLLER_CANCEL: u32 = 1028;
+/// Its boxes by player and action (the game's order, as its profile_apply 0x403380 lists them;
+/// Transform is ours).
+const KEY_BOXES: [[u32; 15]; 2] = [
+    [0x406, 0x407, 0x3ff, 0x408, 0x409, 0x419, 0x41d, 0x414, 0x428, 0x429, 0x423, 0x420, 0x40a, 0x40d, TRANSFORM_BOXES[0]],
+    [0x40b, 0x40e, 0x402, 0x411, 0x412, 0x41c, 0x41f, 0x417, 0x42a, 0x42b, 0x425, 0x422, 0x413, 0x410, TRANSFORM_BOXES[1]],
+];
+
+/// The player times 15 plus the action of the Controller screen's box `id`.
+pub fn key_box(id: u32) -> Option<u8> {
+    KEY_BOXES.iter().flatten().position(|&b| b == id).map(|k| k as u8)
+}
+
+/// A control's text as it is drawn: a key box of the Keyboard screen names the mouse buttons
+/// that do its action beside the key (`mouse.rs`).
+pub(super) fn drawn_text(template: u32, id: u32, text: &str) -> Option<String> {
+    if template != crate::platform::gamepad::CONTROLLER || crate::platform::gamepad::editing() {
+        return None;
+    }
+    crate::platform::mouse::beside(crate::platform::mouse::shown(), key_box(id)?, text)
+}
 /// Its "Display Mode" label, "* Only supported in a window" note, Controller Configuration and
 /// Audio buttons: hidden when it is opened from the pause bar (which has Audio and Controls).
 const DISPLAY_MODE_LABEL: u32 = 1155;
@@ -42,6 +72,7 @@ const CONTROLLER_BUTTON: u32 = 1099;
 const AUDIO_BUTTON: u32 = 1100;
 /// Audio Controls and its OK/Cancel buttons.
 const AUDIO: u32 = 152;
+const AUDIO_PROC: Us = Us(0x402930);
 const AUDIO_OK: u32 = 1104;
 const AUDIO_CANCEL: u32 = 1105;
 /// Controller dialog: each player's Transform binding (`transform.rs`), boxes as the game's.
@@ -52,7 +83,17 @@ const CAMERA_LABEL: u32 = 1063;
 const TRANSFORM_Y: i32 = 224;
 /// Track checkbox IDs fit within the dialog's reserved range for our controls.
 const MENU_MUSIC_FIRST: u32 = FIRST_OURS + 48;
-const MENU_MUSIC_LIMIT: usize = (MOUSE_TURN_LABEL - MENU_MUSIC_FIRST) as usize;
+const MENU_MUSIC_LIMIT: usize = (MENU_AUDIO - MENU_MUSIC_FIRST) as usize;
+/// Our menu of the main menu's Preferences, with a screen each as the pause menu has, and its
+/// Mouse screen (the pause menu's too): dialogs of ours.
+pub const MENU: u32 = FIRST_OURS + 1;
+pub const MOUSE_SCREEN: u32 = FIRST_OURS + 2;
+/// The menu's buttons for the game's Audio and Keyboard screens and for the Mouse screen.
+const MENU_AUDIO: u32 = FIRST_OURS + 0xf6;
+const MENU_KEYBOARD: u32 = FIRST_OURS + 0xf7;
+const MENU_MOUSE: u32 = FIRST_OURS + 0xf8;
+const USE_MOUSE: u32 = FIRST_OURS + 0xf9;
+const RESOLUTION_LABEL: u32 = FIRST_OURS + 0xfa;
 /// How far the mouse turns the robot (`mouse.rs`).
 const MOUSE_TURN_LABEL: u32 = FIRST_OURS + 0xfb;
 const MOUSE_TURN: u32 = FIRST_OURS + 0xfc;
@@ -91,7 +132,7 @@ const WRITE_SETTINGS: Us = Us(0x409020);
 /// page keeps).
 #[cfg(target_arch = "wasm32")]
 pub fn keep_settings(c: &mut Cpu, template: u32) {
-    if matches!(template, PREFERENCES | AUDIO) {
+    if matches!(template, PREFERENCES | AUDIO | MOUSE_SCREEN) {
         let volumes = [0, 1, 2].map(|k| mem().rd8(VOLUMES.at() + k) as u32);
         guest_call(c, WRITE_VOLUMES.at(), &volumes);
         guest_call(c, WRITE_SETTINGS.at(), &[]);
@@ -120,11 +161,11 @@ const JOIN_CANCEL: u32 = 1140;
 const ADDRESS_GROUP: u32 = FIRST_OURS + 11;
 const ADDRESS: u32 = FIRST_OURS + 12;
 
-/// The pause bar (Abort, Resume, Audio, Controls in a row): our Display button opens
+/// The pause bar (Abort, Resume, Audio, Controls in a row): our Video button opens
 /// Preferences from it, the buttons get narrower to make room.
 const PAUSE: u32 = 166;
 const PAUSE_BUTTONS: [u32; 4] = [1138, 1137, 1139, 1140];
-const DISPLAY: u32 = FIRST_OURS + 13;
+const VIDEO: u32 = FIRST_OURS + 13;
 /// The pause menu's buttons: their width and the space between them, in dialog units.
 const PAUSE_WIDE: i32 = 96;
 const PAUSE_GAP: i32 = 4;
@@ -252,7 +293,11 @@ const RENDERERS: &[(&str, &str)] = &[("Software", "Software"), ("3Dfx", if cfg!(
 
 /// One of our own dialogs, built here instead of from the EXE's resources.
 pub fn template(id: u32) -> Template {
-    debug_assert_eq!(id, ADVANCED);
+    match id {
+        MENU => return menu(),
+        MOUSE_SCREEN => return mouse_screen(),
+        _ => debug_assert_eq!(id, ADVANCED),
+    }
     let w = 190;
     let mut items = Vec::new();
     let mut add = |class, id, text: &str, style, rect| items.push(Item { class, id, text: text.into(), style: VISIBLE | style, ex_style: 0, rect });
@@ -285,6 +330,119 @@ pub fn template(id: u32) -> Template {
     Template { style: 0x00c0_0000, title: "Advanced Graphics".into(), rect: [0, 0, w, 178 - up], font: None, items }
 }
 
+/// A button of a menu: in row `row` below its heading, `left` and `top` from the dialog's edges.
+fn menu_place([left, top]: [i32; 2], height: i32, row: i32) -> [i32; 4] {
+    [left, top + PAUSE_HEADING + row * (height + PAUSE_GAP), PAUSE_WIDE, height]
+}
+
+/// The main menu's Preferences: made as the pause menu, a button a screen, "Back" last (which
+/// Esc takes too).
+fn menu() -> Template {
+    let (margin, height) = (7, 14);
+    let item = |class, id, text: &str, style, rect| Item { class, id, text: text.into(), style: VISIBLE | style, ex_style: 0, rect };
+    let mut items = vec![item(Class::Static, PAUSED_LABEL, "Preferences", 1, [margin, margin, PAUSE_WIDE, 8])];
+    let buttons = [(VIDEO, "Video"), (MENU_AUDIO, "Audio"), (MENU_KEYBOARD, "Keyboard"), (MENU_MOUSE, "Mouse"), (GAMEPAD, "Gamepad"), (2, "Back")];
+    for (row, (id, text)) in buttons.into_iter().enumerate() {
+        // (default push buttons, as the pause menu's are drawn)
+        items.push(item(Class::Button, id, text, TABSTOP | 1, menu_place([margin, margin], height, row as i32)));
+    }
+    let last = menu_place([margin, margin], height, 5);
+    Template { style: 0, title: String::new(), rect: [0, 0, 2 * margin + PAUSE_WIDE, last[1] + height + margin], font: None, items }
+}
+
+/// The Mouse screen: whether a mission uses the mouse at all, and how far it turns.
+fn mouse_screen() -> Template {
+    let (w, column) = (129, 115);
+    let item = |class, id, text: &str, style, rect| Item { class, id, text: text.into(), style: VISIBLE | style, ex_style: 0, rect };
+    let items = vec![
+        item(Class::Button, USE_MOUSE, "Use Mouse", TABSTOP | 3, [7, 22, column, 9]),
+        item(Class::Static, MOUSE_TURN_LABEL, "Mouse Turning", 0, [7, 38, column, 8]),
+        item(Class::ComboBox, MOUSE_TURN, "", TABSTOP | 3, [7, 38 + LIST_BELOW, column, 100]),
+        item(Class::Button, 2, "Cancel", TABSTOP, [7, 62, 49, 14]),
+        item(Class::Button, 1, "OK", TABSTOP | 1, [w - 56, 62, 49, 14]),
+    ];
+    Template { style: 0, title: "Mouse".into(), rect: [0, 0, w, 83], font: None, items }
+}
+
+/// The renderer chosen at Preferences' "Ok", until its dialog has gone: 0 software, 1 the 3D one,
+/// -1 none.
+static CHOSEN_RENDERER: AtomicI32 = AtomicI32::new(-1);
+/// The game's renderer, picked from `Group` at its start (0x45adbb): 0 software, 1 the 3D one.
+const RENDERER_IN_USE: Us = Us(0x511f90);
+/// Set with it: the video mode is one of the 3D renderer's, and it is there.
+const MODE_3D: Us = Us(0x512064);
+const GLIDE_ON: Us = Us(0x511fa4);
+/// Fetches the 3D renderer's functions from glide2x.dll (not 0: done), which the start does only
+/// when it picks that renderer.
+const GLIDE_LOAD: Us = Us(0x411680);
+
+/// The 3D renderer is the one in use.
+pub fn three_d() -> bool {
+    mem().rd32(RENDERER_IN_USE.at()) != 0
+}
+
+/// A renderer chosen in Preferences takes over as they close.
+pub fn switch_renderer(c: &mut Cpu) {
+    let chosen = CHOSEN_RENDERER.swap(-1, Ordering::Relaxed);
+    if chosen >= 0 {
+        take_over(c, chosen == 1);
+    }
+}
+
+/// The bar's choice: kept (`Group`) as Preferences keep theirs, and taken over.
+pub fn use_renderer(c: &mut Cpu, three: bool) {
+    let (value, _) = RENDERERS[three as usize];
+    let mut v = value.as_bytes().to_vec();
+    v.push(0);
+    advapi32::set_value("", "Group", 1, &v);
+    advapi32::save();
+    take_over(c, three);
+}
+
+/// The game opens its renderer as each mission begins, and again after a pause: enough to set
+/// what its start would have set for the other one.
+fn take_over(c: &mut Cpu, three: bool) {
+    let m = mem();
+    if three_d() == three || (three && guest_call(c, GLIDE_LOAD.at(), &[]) == 0) {
+        return;
+    }
+    m.wr32(RENDERER_IN_USE.at(), three as u32);
+    m.wr8(MODE_3D.at(), three as u8);
+    m.wr8(GLIDE_ON.at(), three as u8);
+}
+
+/// The functions that load a mission's texture pages. With the 3D renderer on they also write
+/// each page into the buffer at `PAGE_BUFFER` (0x415700), from which it is uploaded at a mission's
+/// start and again after every pause (0x415660). The game makes the buffer at its start (0x415be0)
+/// and fills it only with the 3D renderer: a mission begun in software and switched in a pause
+/// drew nothing textured, and a game started in software and switched wrote its pages over
+/// address 0.
+pub const PAGE_LOADERS: [Us; 3] = [Us(0x435a10), Us(0x4483d0), Us(0x451160)];
+const PAGE_BUFFER: Us = Us(0x511fbc);
+/// 14 pages of 256 x 256 16-bit texels.
+const PAGE_BYTES: u32 = 14 << 17;
+/// The game's malloc.
+const MALLOC: Us = Us(0x477c80);
+
+/// `PAGE_LOADERS[K]` run as with the 3D renderer on, so that either renderer can take over.
+pub fn load_pages<const K: usize>(c: &mut Cpu) {
+    let m = mem();
+    if m.rd32(PAGE_BUFFER.at()) == 0 {
+        let registers = c.r;
+        let buffer = guest_call(c, MALLOC.at(), &[PAGE_BYTES]);
+        c.r = registers;
+        m.wr32(PAGE_BUFFER.at(), buffer);
+    }
+    let (renderer, glide) = (m.rd32(RENDERER_IN_USE.at()), m.rd8(GLIDE_ON.at()));
+    if m.rd32(PAGE_BUFFER.at()) != 0 {
+        m.wr32(RENDERER_IN_USE.at(), 1);
+        m.wr8(GLIDE_ON.at(), 1);
+    }
+    crate::rt::call_original(c, PAGE_LOADERS[K].at());
+    m.wr32(RENDERER_IN_USE.at(), renderer);
+    m.wr8(GLIDE_ON.at(), glide);
+}
+
 fn renderer() -> String {
     advapi32::value("", "Group")
         .map(|(_, d)| d.iter().take_while(|&&b| b != 0).map(|&b| b as char).collect())
@@ -314,6 +472,13 @@ pub fn adjust(template: u32, t: &mut Template) {
         }
     }
     if template == crate::platform::gamepad::CONTROLLER {
+        // OK and Cancel as wide and high as the Audio screen's, in the bottom corners: at the
+        // game's size "Cancel" filled its button
+        for (id, x) in [(CONTROLLER_OK, 2), (CONTROLLER_CANCEL, 345)] {
+            if let Some(i) = t.items.iter_mut().find(|i| i.id == id) {
+                i.rect = [x, 219, 49, 14];
+            }
+        }
         // Transform below Camera Key (y 210...223), as its row: between OK and Cancel, which
         // stay where they are
         let like = |t: &Template, id: u32| t.items.iter().find(|i| i.id == id).cloned();
@@ -395,48 +560,39 @@ pub fn adjust(template: u32, t: &mut Template) {
         t.rect[3] += down;
     }
     if template == PAUSE {
-        // the game's four (a row of its own) and our two, one above the other below "Game Paused":
-        // Resume, Abort, Display, Audio, Keyboard (the game's Controls), Gamepad; the margins the
-        // game's own
+        // the game's four (a row of its own) and our three, one above the other below "Game
+        // Paused": Resume, Video, Audio, Keyboard (the game's Controls), Mouse, Gamepad and, last,
+        // Abort; the margins the game's own
         let Some(r) = t.items.iter().find(|i| i.id == PAUSE_BUTTONS[0]).map(|i| i.rect) else { return };
         let [left, top, _, height] = r;
-        let place = |row: i32| [left, top + PAUSE_HEADING + row * (height + PAUSE_GAP), PAUSE_WIDE, height];
+        let place = |row: i32| menu_place([left, top], height, row);
         // (a static text, centred: the mission stands still behind the menu)
         t.items.push(Item { class: Class::Static, id: PAUSED_LABEL, text: "Game Paused".into(), style: VISIBLE | 1, ex_style: 0, rect: [left, top, PAUSE_WIDE, 8] });
-        for (row, id) in [0, 1, 3, 4].into_iter().zip(PAUSE_BUTTONS) {
+        for (row, id) in [0, 6, 2, 3].into_iter().zip(PAUSE_BUTTONS) {
             if let Some(i) = t.items.iter_mut().find(|i| i.id == id) {
                 i.rect = place(row);
             }
         }
         // default push buttons like the game's four (they are drawn so)
-        for (row, id, text) in [(2, DISPLAY, "Display"), (5, GAMEPAD, "Gamepad")] {
+        for (row, id, text) in [(1, VIDEO, "Video"), (4, MENU_MOUSE, "Mouse"), (5, GAMEPAD, "Gamepad")] {
             t.items.push(Item { class: Class::Button, id, text: text.into(), style: VISIBLE | TABSTOP | 1, ex_style: 0, rect: place(row) });
         }
         t.rect[2] = 2 * left + PAUSE_WIDE;
-        t.rect[3] = 2 * top + PAUSE_HEADING + 6 * height + 5 * PAUSE_GAP;
+        t.rect[3] = 2 * top + PAUSE_HEADING + 7 * height + 6 * PAUSE_GAP;
+        // (Tab goes through the controls in their order here)
+        t.items.sort_by_key(|i| i.rect[1]);
     }
     if template == PREFERENCES {
-        // the menu's look names the screen at its top, where there is room (`skinned.rs`)
-        if t.title.trim().is_empty() {
-            t.title = "Preferences".into();
-        }
-        // from the pause bar: only what can change while a mission runs
+        // the game's Preferences is the Video screen, of the main menu's Preferences and of the
+        // pause menu: the screen is named at its top, where there is room (`skinned.rs`)
+        t.title = "Video".into();
+        // Audio and the controls are screens of the menu; from the pause menu only what can
+        // change while a mission runs
         let paused = super::is_open(PAUSE);
-        if paused {
-            for i in t.items.iter_mut().filter(|i| [DISPLAY_MODE, DISPLAY_MODE_LABEL, WINDOW_NOTE, GAME_FULLSCREEN, CONTROLLER_BUTTON, AUDIO_BUTTON].contains(&i.id)) {
-                i.style &= !VISIBLE;
-            }
-        }
-        if !paused {
-            // Keyboard (Controller Configuration), Gamepad and Audio one above the other, each
-            // the column's width: side by side the first two barely held their names
-            let place = |id: u32| t.items.iter().find(|i| i.id == id).map(|i| (i.style, i.rect));
-            if let (Some((style, keys)), Some((_, audio))) = (place(CONTROLLER_BUTTON), place(AUDIO_BUTTON)) {
-                if let Some(i) = t.items.iter_mut().find(|i| i.id == AUDIO_BUTTON) {
-                    i.rect[1] += audio[1] - keys[1];
-                }
-                t.items.push(Item { class: Class::Button, id: GAMEPAD, text: "Gamepad".into(), style, ex_style: 0, rect: audio });
-            }
+        let elsewhere = [CONTROLLER_BUTTON, AUDIO_BUTTON];
+        let fixed = [DISPLAY_MODE, DISPLAY_MODE_LABEL, WINDOW_NOTE, GAME_FULLSCREEN];
+        for i in t.items.iter_mut().filter(|i| elsewhere.contains(&i.id) || (paused && fixed.contains(&i.id))) {
+            i.style &= !VISIBLE;
         }
         // the 3DFX Options group taller for our lighting boxes and the Advanced Graphics
         // button, OK and Cancel down
@@ -453,102 +609,153 @@ pub fn adjust(template: u32, t: &mut Template) {
         let place = |id: u32| t.items.iter().find(|i| i.id == id).map(|i| i.rect);
         let (Some(label), Some(combo)) = (place(PROCESSOR_LABEL), place(PROCESSOR_COMBO)) else { return };
         let filtering = place(FILTERING);
-        let audio = place(AUDIO_BUTTON);
-        let display_mode = place(DISPLAY_MODE);
-        let game_fullscreen = place(GAME_FULLSCREEN);
+        let column = place(DISPLAY_MODE).map_or(115, |m| m[2]);
         let group = place(OPTIONS_GROUP);
         let gamma = place(GAMMA);
-        // wider than the game's label: up to the 3DFX Options group (x 132)
-        if !paused {
-            // (read as the game starts: in a browser, at the next load of the page)
-            let text = if cfg!(target_arch = "wasm32") { "Renderer (after a reload)" } else { "Renderer (needs restart)" };
-            t.items.push(Item { class: Class::Static, id: RENDERER_LABEL, text: text.into(), style: VISIBLE, ex_style: 0, rect: [label[0], label[1], 122, label[3]] });
-            t.items.push(Item { class: Class::ComboBox, id: RENDERER, text: String::new(), style: VISIBLE | TABSTOP | 3, ex_style: 0, rect: combo });
+        let item = |class, id, text: &str, style, rect| Item { class, id, text: text.into(), style: VISIBLE | style, ex_style: 0, rect };
+        // the left column, each list below its name: `video_column` puts them in their rows
+        let at = |height| [combo[0], label[1], column, height];
+        for (name, list, text) in [(RENDERER_LABEL, RENDERER, "Renderer"), (RESOLUTION_LABEL, RESOLUTION, "Resolution"), (FRAME_RATE_LABEL, FRAME_RATE, "Frame Rate"), (SHOW_FPS_LABEL, SHOW_FPS, "Show FPS"), (TEXTURES_LABEL, TEXTURES, "Textures"), (MSAA_LABEL, MSAA, "Anti-alias")] {
+            t.items.push(item(Class::Static, name, text, 0, at(8)));
+            t.items.push(item(Class::ComboBox, list, "", TABSTOP | 3, at(100)));
         }
-        if let Some(r) = display_mode {
-            t.items.push(Item { class: Class::ComboBox, id: RESOLUTION, text: String::new(), style: VISIBLE | TABSTOP | 3, ex_style: 0, rect: r });
-        }
-        if let Some(r) = game_fullscreen {
-            // centred on the Display Mode list's row (one unit lower than the game's box: its
-            // square sits centred in it), left-aligned with Filtering below it
-            let x = filtering.map_or(r[0], |f| f[0]);
-            let y = display_mode.map_or(r[1], |m| m[1]);
-            t.items.push(Item { class: Class::Button, id: FULLSCREEN, text: "Fullscreen".into(), style: VISIBLE | TABSTOP | 3, ex_style: 0, rect: [x, y, 56, r[3] - 1] });
+        // and its boxes
+        for (id, text) in [(FULLSCREEN, "Fullscreen"), (HIGHLIGHT, "Highlight Interactables"), (SKIP_INTRO, "Skip Intro Videos"), (VSYNC, "V-Sync")] {
+            t.items.push(item(Class::Button, id, text, TABSTOP | 3, at(9)));
         }
         if let Some(f) = filtering {
             // an auto check box (BS_AUTOCHECKBOX) right of Filtering
             let rect = [f[0] + 58, f[1], 70, f[3]];
-            t.items.push(Item { class: Class::Button, id: WIDESCREEN, text: "Widescreen".into(), style: VISIBLE | TABSTOP | 3, ex_style: 0, rect });
+            t.items.push(item(Class::Button, WIDESCREEN, "Widescreen", TABSTOP | 3, rect));
         }
         if let Some(g) = gamma {
             // below the gamma slider and its Min/Max, in the group's new rows
             for (k, (id, text)) in [(COLORING, "Texture Coloring"), (PS_COLORS, "PlayStation Colors"), (PS_SHADING, "PlayStation Shading")].into_iter().enumerate() {
                 let rect = [g[0], g[1] + g[3] + LIGHT_ROW - 1 + LIGHT_ROW * k as i32, 128, 9];
-                t.items.push(Item { class: Class::Button, id, text: text.into(), style: VISIBLE | TABSTOP | 3, ex_style: 0, rect });
+                t.items.push(item(Class::Button, id, text, TABSTOP | 3, rect));
             }
             // below them, as wide as the group
             if let Some(o) = group {
                 let rect = [g[0], g[1] + g[3] + LIGHT_ROW - 1 + LIGHT_ROWS, o[0] + o[2] - 7 - g[0], 13];
-                t.items.push(Item { class: Class::Button, id: ADVANCED_BUTTON, text: "Advanced Graphics...".into(), style: VISIBLE | TABSTOP, ex_style: 0, rect });
+                t.items.push(item(Class::Button, ADVANCED_BUTTON, "Advanced Graphics...", TABSTOP, rect));
             }
         }
-        if let Some(g) = group {
-            // between the group and the OK button's row, the combos up to the group's right
-            // edge, each row moving OK and Cancel down; from the pause bar in the left column,
-            // emptied there, from the Processor Select label on, each label above its combo
-            let rows = [(FRAME_RATE_LABEL, FRAME_RATE, "Frame Rate"), (SHOW_FPS_LABEL, SHOW_FPS, "Show FPS"), (TEXTURES_LABEL, TEXTURES, "Textures"), (MSAA_LABEL, MSAA, "Anti-alias")];
-            for (k, (label_id, id, text)) in rows.into_iter().enumerate() {
-                let k = k as i32;
-                let (mut l, mut c) = if paused {
-                    let w = display_mode.map_or(115, |m| m[2]);
-                    let y = label[1] + 24 * k;
-                    ([combo[0], y, w, 8], [combo[0], y + 10, w, 100])
-                } else {
-                    if k > 0 {
-                        for i in t.items.iter_mut().filter(|i| i.id == OK || i.id == CANCEL) {
-                            i.rect[1] += 15;
-                        }
-                        t.rect[3] += 15;
-                    }
-                    let y = g[1] + g[3] + 5 + 15 * k;
-                    ([g[0], y + 2, 52, 8], [g[0] + 54, y, g[2] - 54, 100])
-                };
-                // (a page has no V-Sync: its list keeps the whole width)
-                if id == FRAME_RATE && !cfg!(target_arch = "wasm32") {
-                    // V-Sync: on the label's line in the pause bar's column, else right of the combo
-                    let rect = if paused {
-                        l[2] -= 44;
-                        [l[0] + l[2] + 4, l[1] - 1, 40, 9]
-                    } else {
-                        c[2] -= 46;
-                        [c[0] + c[2] + 4, c[1] + 2, 42, 9]
-                    };
-                    t.items.push(Item { class: Class::Button, id: VSYNC, text: "V-Sync".into(), style: VISIBLE | TABSTOP | 3, ex_style: 0, rect });
-                }
-                t.items.push(Item { class: Class::Static, id: label_id, text: text.into(), style: VISIBLE, ex_style: 0, rect: l });
-                t.items.push(Item { class: Class::ComboBox, id, text: String::new(), style: VISIBLE | TABSTOP | 3, ex_style: 0, rect: c });
-            }
+        // what is the 3D renderer's alone (a size of its own, fullscreen) and a page cannot do
+        // (also: V-Sync; the bar's Scale sizes the picture)
+        let software = !three_d();
+        if software || cfg!(target_arch = "wasm32") {
+            t.items.retain(|i| ![RESOLUTION_LABEL, RESOLUTION, FULLSCREEN].contains(&i.id));
         }
-        // Mouse Turning: below the Audio button; from the pause bar, the column's fifth row
-        let mouse_y = if paused { Some(label[1] + 24 * 4) } else { audio.map(|a| a[1] + a[3] + 6) };
-        if let Some(y) = mouse_y {
-            let w = if paused { display_mode.map_or(115, |m| m[2]) } else { combo[2] };
-            t.items.push(Item { class: Class::Static, id: MOUSE_TURN_LABEL, text: "Mouse Turning".into(), style: VISIBLE, ex_style: 0, rect: [combo[0], y, w, 8] });
-            t.items.push(Item { class: Class::ComboBox, id: MOUSE_TURN, text: String::new(), style: VISIBLE | TABSTOP | 3, ex_style: 0, rect: [combo[0], y + 10, w, 100] });
-        }
-        if let Some(y) = t.items.iter().find(|i| i.id == OK).map(|i| i.rect[1]) {
-            for item in t.items.iter_mut().filter(|i| i.id == OK || i.id == CANCEL) {
-                item.rect[1] += 15;
-            }
-            t.rect[3] += 15;
-            t.items.push(Item { class: Class::Button, id: SKIP_INTRO, text: "Skip Intro Videos".into(), style: VISIBLE | TABSTOP | 3, ex_style: 0, rect: [7, y + 2, 120, 9] });
-            // above it, in the left column's free rows
-            t.items.push(Item { class: Class::Button, id: HIGHLIGHT, text: "Highlight Interactables".into(), style: VISIBLE | TABSTOP | 3, ex_style: 0, rect: [7, y - 10, 130, 9] });
-        }
-        // what a page cannot do, or would work against its bar: fullscreen and V-Sync, a size
-        // of its own (the bar's Scale)
         if cfg!(target_arch = "wasm32") {
-            t.items.retain(|i| ![RESOLUTION, FULLSCREEN, VSYNC, DISPLAY_MODE_LABEL, WINDOW_NOTE].contains(&i.id));
+            t.items.retain(|i| i.id != VSYNC);
+        }
+        // (hidden, not gone: the game reads its FullScreen box at Ok; its own resolutions are the
+        // software renderer's, and keep their label)
+        for i in &mut t.items {
+            let pages = cfg!(target_arch = "wasm32") && [GAME_FULLSCREEN, WINDOW_NOTE].contains(&i.id);
+            let ours = !software && [DISPLAY_MODE, DISPLAY_MODE_LABEL, GAME_FULLSCREEN, WINDOW_NOTE].contains(&i.id);
+            if pages || ours {
+                i.style &= !VISIBLE;
+            }
+            if !software && i.id == GAME_COLORING {
+                i.style &= !VISIBLE;
+            }
+        }
+        video_column(t, label[1], column, !software);
+        if software {
+            software_layout(t);
+        }
+        close_up(t);
+    }
+}
+
+/// Cancel on the left and OK on the right, in every dialog (the user's rule): where a screen has
+/// them the other way round, they change places.
+pub fn cancel_left(t: &mut Template) {
+    let named = |name: &str| t.items.iter().position(|i| matches!(i.class, Class::Button) && i.text.replace('&', "").trim().eq_ignore_ascii_case(name));
+    if let (Some(ok), Some(cancel)) = (named("OK"), named("Cancel")) {
+        if t.items[cancel].rect[0] > t.items[ok].rect[0] {
+            let (ok_at, cancel_at) = (t.items[ok].rect, t.items[cancel].rect);
+            t.items[ok].rect = cancel_at;
+            t.items[cancel].rect = ok_at;
+            // (Tab goes through the controls in their order here: left to right)
+            t.items.swap(ok, cancel);
+        }
+    }
+}
+
+/// Preferences under their title: no more space between than the title needs.
+fn close_up(t: &mut Template) {
+    const TOP: i32 = 22;
+    let shown = t.items.iter().filter(|i| i.style & VISIBLE != 0).map(|i| i.rect[1]).min();
+    if let Some(up) = shown.map(|y| y - TOP).filter(|&up| up > 0) {
+        for i in &mut t.items {
+            i.rect[1] -= up;
+        }
+        t.rect[3] -= up;
+    }
+}
+
+/// The Video screen's left column: one below `top`, `width` wide, a label and its list a row
+/// (the 3D renderer's only `with_3d`), then the boxes; OK and Cancel below it and the group on
+/// the right.
+fn video_column(t: &mut Template, top: i32, width: i32, with_3d: bool) {
+    let mut y = top;
+    let vsync = t.items.iter().any(|i| i.id == VSYNC);
+    let rows = [(RENDERER_LABEL, RENDERER), (RESOLUTION_LABEL, RESOLUTION), (FRAME_RATE_LABEL, FRAME_RATE), (SHOW_FPS_LABEL, SHOW_FPS), (TEXTURES_LABEL, TEXTURES), (MSAA_LABEL, MSAA)];
+    for (label, list) in rows {
+        if !t.items.iter().any(|i| i.id == list) || (!with_3d && [RESOLUTION, TEXTURES, MSAA].contains(&list)) {
+            continue;
+        }
+        // (V-Sync on the frame rate's label line)
+        let beside = if vsync && list == FRAME_RATE { 44 } else { 0 };
+        for i in &mut t.items {
+            if i.id == label {
+                i.rect = [i.rect[0], y, width - beside, 8];
+            } else if i.id == list {
+                i.rect = [i.rect[0], y + LIST_BELOW, width, i.rect[3]];
+            } else if i.id == VSYNC && list == FRAME_RATE {
+                i.rect = [7 + width - 40, y - 1, 40, 9];
+            }
+        }
+        y += PAUSED_ROW;
+    }
+    let (mut bottom, mut down) = (y, 2);
+    for id in [FULLSCREEN, HIGHLIGHT, SKIP_INTRO] {
+        if !with_3d && id == FULLSCREEN {
+            continue;
+        }
+        if let Some(i) = t.items.iter_mut().find(|i| i.id == id) {
+            i.rect = [i.rect[0], y + down, width, i.rect[3]];
+            bottom = i.rect[1] + i.rect[3];
+            down += 12;
+        }
+    }
+    // (the game shows the group with the 3D renderer only)
+    let group = t.items.iter().find(|i| with_3d && i.id == OPTIONS_GROUP && i.style & VISIBLE != 0);
+    bottom = bottom.max(group.map_or(0, |g| g.rect[1] + g.rect[3]));
+    // OK and Cancel right below, the dialog no taller than that
+    for i in t.items.iter_mut().filter(|i| i.id == OK || i.id == CANCEL) {
+        i.rect[1] = bottom + 8;
+        t.rect[3] = i.rect[1] + i.rect[3] + 7;
+    }
+}
+
+/// Preferences with the software renderer: the game's own display controls, which it keeps at
+/// the top (under our title), in the right column where the 3D renderer has its options.
+fn software_layout(t: &mut Template) {
+    let Some(group) = t.items.iter().find(|i| i.id == OPTIONS_GROUP).map(|i| i.rect) else { return };
+    let (x, mut y) = (group[0] + 6, group[1] + 2);
+    for (id, width, height, down, below) in [
+        (DISPLAY_MODE_LABEL, 125, Some(8), 0, LIST_BELOW),
+        (DISPLAY_MODE, 125, None, 0, 16),
+        (GAME_COLORING, 113, Some(9), 0, 12),
+        (GAME_FULLSCREEN, 113, Some(9), 0, 12),
+        (WINDOW_NOTE, 131, Some(8), 0, 10),
+    ] {
+        if let Some(i) = t.items.iter_mut().find(|i| i.id == id && i.style & VISIBLE != 0) {
+            i.rect = [x, y + down, width, height.unwrap_or(i.rect[3])];
+            y += below;
         }
     }
 }
@@ -556,6 +763,9 @@ pub fn adjust(template: u32, t: &mut Template) {
 pub fn init(d: &mut Dialog) {
     if d.template == crate::platform::gamepad::CONTROLLER {
         crate::platform::transform::dialog_open();
+        if !crate::platform::gamepad::editing() {
+            crate::platform::mouse::edit_start();
+        }
     }
     if d.template == AUDIO {
         for (i, (_, on)) in crate::platform::menumusic::choices().into_iter().take(MENU_MUSIC_LIMIT).enumerate() {
@@ -665,6 +875,24 @@ pub fn init(d: &mut Dialog) {
             }
         }
     }
+    if d.template == MOUSE_SCREEN {
+        let used = crate::platform::mouse::used();
+        if let Some(c) = d.control(USE_MOUSE) {
+            c.check = used as u32;
+        }
+        let turn = crate::platform::mouse::percent();
+        if let Some(c) = d.control(MOUSE_TURN) {
+            c.enabled = used;
+            if let Kind::Combo { items, sel, .. } = &mut c.kind {
+                *items = crate::platform::mouse::CHOICES.iter().map(|&p| (if p == 0 { "Off".into() } else { format!("{p}%") }, p)).collect();
+                // (the page's bar has steps of its own)
+                if !items.iter().any(|i| i.1 == turn) {
+                    items.push((format!("{turn}%"), turn));
+                }
+                *sel = items.iter().position(|i| i.1 == turn).unwrap_or(0) as i32;
+            }
+        }
+    }
     if d.template == JOIN {
         if let Some(c) = d.control(ADDRESS) {
             c.text = saved_address();
@@ -674,12 +902,6 @@ pub fn init(d: &mut Dialog) {
         // the game's "3DFX Options" (named at WM_INITDIALOG): it holds the picture's settings
         if let Some(c) = d.control(OPTIONS_GROUP) {
             c.text = "Video Preferences".into();
-        }
-        // the game names it at WM_INITDIALOG; it shares its row with Gamepad now
-        if d.control(GAMEPAD).is_some() {
-            if let Some(c) = d.control(CONTROLLER_BUTTON) {
-                c.text = "Keyboard".into();
-            }
         }
         for id in [PROCESSOR_LABEL, PROCESSOR_COMBO] {
             if let Some(c) = d.control(id) {
@@ -724,17 +946,6 @@ pub fn init(d: &mut Dialog) {
             if let Kind::Combo { items, sel, .. } = &mut c.kind {
                 *items = crate::platform::stats::CHOICES.iter().enumerate().map(|(k, &name)| (name.into(), k as u32)).collect();
                 *sel = crate::platform::stats::place() as i32;
-            }
-        }
-        let turn = crate::platform::mouse::percent();
-        if let Some(c) = d.control(MOUSE_TURN) {
-            if let Kind::Combo { items, sel, .. } = &mut c.kind {
-                *items = crate::platform::mouse::CHOICES.iter().map(|&p| (if p == 0 { "Off".into() } else { format!("{p}%") }, p)).collect();
-                // (the page's bar has steps of its own)
-                if !items.iter().any(|i| i.1 == turn) {
-                    items.push((format!("{turn}%"), turn));
-                }
-                *sel = items.iter().position(|i| i.1 == turn).unwrap_or(0) as i32;
             }
         }
         if let Some(c) = d.control(SKIP_INTRO) {
@@ -819,7 +1030,18 @@ pub fn init(d: &mut Dialog) {
 pub fn command(d: &mut Dialog, id: u32) -> Option<After> {
     use crate::platform::dinput;
     match id {
-        DISPLAY => Some(After::Open(PREFERENCES, PREFERENCES_PROC.at())),
+        VIDEO => Some(After::Open(PREFERENCES, PREFERENCES_PROC.at())),
+        MENU_AUDIO => Some(After::Open(AUDIO, AUDIO_PROC.at())),
+        MENU_KEYBOARD => Some(After::Open(crate::platform::gamepad::CONTROLLER, crate::platform::gamepad::CONTROLLER_PROC.at())),
+        MENU_MOUSE => Some(After::Ours(MOUSE_SCREEN)),
+        // the turning is the mouse's: greyed with the mouse off
+        USE_MOUSE => {
+            let on = d.control(id).is_some_and(|c| c.check != 0);
+            if let Some(c) = d.control(MOUSE_TURN) {
+                c.enabled = on;
+            }
+            None
+        }
         ADVANCED_BUTTON => Some(After::Ours(ADVANCED)),
         GAMEPAD => {
             crate::platform::gamepad::select_secondary(false);
@@ -880,6 +1102,9 @@ pub fn join_address() -> String {
 }
 
 pub fn ok(d: &mut Dialog) {
+    if d.template == crate::platform::gamepad::CONTROLLER && !crate::platform::gamepad::editing() {
+        crate::platform::mouse::edit_save();
+    }
     if d.template == crate::platform::gamepad::CONTROLLER {
         let text = |id| d.control(id).map(|c| c.text.clone());
         if let [Some(a), Some(b)] = TRANSFORM_BOXES.map(text) {
@@ -932,6 +1157,7 @@ pub fn ok(d: &mut Dialog) {
             let mut v = value.as_bytes().to_vec();
             v.push(0);
             advapi32::set_value("", "Group", 1, &v);
+            CHOSEN_RENDERER.store(!value.eq_ignore_ascii_case("Software") as i32, Ordering::Relaxed);
         }
         let size = d.control(RESOLUTION).filter(|c| c.visible).and_then(|c| match &c.kind {
             Kind::Combo { items, sel, .. } => items.get(*sel as usize).map(|i| i.1),
@@ -942,12 +1168,6 @@ pub fn ok(d: &mut Dialog) {
         }
         if let Some(v) = size {
             crate::platform::display::set_chosen((v != 0).then_some((v >> 16, v & 0xffff)));
-        }
-        if let Some(turn) = d.control(MOUSE_TURN).and_then(|c| match &c.kind {
-            Kind::Combo { items, sel, .. } => items.get(*sel as usize).map(|i| i.1),
-            _ => None,
-        }) {
-            crate::platform::mouse::set_percent(turn);
         }
         let fps = d.control(FRAME_RATE).and_then(|c| match &c.kind {
             Kind::Combo { items, sel, .. } => items.get(*sel as usize).map(|i| i.1),
@@ -1016,6 +1236,17 @@ pub fn ok(d: &mut Dialog) {
             crate::platform::glide::set_gamma((pos as f64 * at(GAMMA_SCALE.at()) - at(GAMMA_BASE.at())) as f32);
         }
     }
+    if d.template == MOUSE_SCREEN {
+        if let Some(on) = d.control(USE_MOUSE).map(|c| c.check != 0) {
+            crate::platform::mouse::set_used(on);
+        }
+        if let Some(turn) = d.control(MOUSE_TURN).and_then(|c| match &c.kind {
+            Kind::Combo { items, sel, .. } => items.get(*sel as usize).map(|i| i.1),
+            _ => None,
+        }) {
+            crate::platform::mouse::set_percent(turn);
+        }
+    }
     if d.template == ADVANCED {
         if let Some(on) = d.control(AMBIENT_OCCLUSION).map(|c| c.check != 0) {
             crate::platform::ao::set_enabled(on);
@@ -1060,5 +1291,152 @@ pub fn ok(d: &mut Dialog) {
         if let Some(v) = curve {
             crate::platform::tonemap::set_curve(crate::platform::tonemap::Curve::from_value(v));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_controller_screens_ok_and_cancel_have_room_for_their_words() {
+        let button = |id, text: &str, rect| Item { class: Class::Button, id, text: text.into(), style: VISIBLE, ex_style: 0, rect };
+        // as the game's Controller screen (the Keyboard and the Gamepad one) has them
+        let items = vec![button(1027, "OK", [2, 217, 43, 19]), button(1028, "Cancel", [351, 218, 42, 18])];
+        let mut t = Template { style: 0, title: String::new(), rect: [0, 0, 394, 238], font: None, items };
+        adjust(crate::platform::gamepad::CONTROLLER, &mut t);
+        let rect = |id| t.items.iter().find(|i| i.id == id).unwrap().rect;
+        // as wide as the Audio screen's (50) and as high, in the corners
+        assert_eq!(rect(1027), [2, 219, 49, 14]);
+        assert_eq!(rect(1028), [345, 219, 49, 14]);
+    }
+
+    #[test]
+    fn the_pause_menu_has_abort_game_last() {
+        // the game's four buttons: Resume, Abort, Audio, Controls
+        let button = |id| Item { class: Class::Button, id, text: String::new(), style: VISIBLE, ex_style: 0, rect: [7, 7, 50, 14] };
+        let mut t = Template { style: 0, title: String::new(), rect: [0, 0, 300, 30], font: None, items: PAUSE_BUTTONS.map(button).into() };
+        adjust(PAUSE, &mut t);
+        let buttons: Vec<_> = t.items.iter().filter(|i| matches!(i.class, Class::Button)).collect();
+        // Resume, Video, Audio, Keyboard, Mouse, Gamepad, Abort: from the top, and as Tab goes
+        assert_eq!(buttons.iter().map(|i| i.id).collect::<Vec<_>>(), [1138, VIDEO, 1139, 1140, MENU_MOUSE, GAMEPAD, 1137]);
+        assert!(buttons.windows(2).all(|w| w[0].rect[1] < w[1].rect[1]));
+        assert!(buttons.iter().all(|i| i.rect[1] + i.rect[3] < t.rect[3]), "all inside");
+    }
+
+    #[test]
+    fn the_preferences_menu_is_made_as_the_pause_menu() {
+        let t = template(MENU);
+        let buttons: Vec<_> = t.items.iter().filter(|i| matches!(i.class, Class::Button)).collect();
+        assert_eq!(buttons.iter().map(|i| (i.id, i.text.as_str())).collect::<Vec<_>>(), [(VIDEO, "Video"), (MENU_AUDIO, "Audio"), (MENU_KEYBOARD, "Keyboard"), (MENU_MOUSE, "Mouse"), (GAMEPAD, "Gamepad"), (2, "Back")]);
+        // as wide, as high and as far apart as the pause menu's, below a heading like its
+        assert_eq!(buttons.iter().map(|i| i.rect).collect::<Vec<_>>(), std::array::from_fn::<_, 6, _>(|row| [7, 21 + row as i32 * 18, 96, 14]));
+        assert!(t.items.iter().any(|i| i.id == PAUSED_LABEL && i.text == "Preferences" && i.rect == [7, 7, 96, 8]));
+        assert_eq!((t.rect[2], t.rect[3]), (110, 132));
+    }
+
+    #[test]
+    fn the_mouse_screen_has_use_mouse_and_mouse_turning() {
+        let mut t = template(MOUSE_SCREEN);
+        cancel_left(&mut t);
+        let rect = |id| t.items.iter().find(|i| i.id == id).unwrap().rect;
+        assert!(rect(USE_MOUSE)[1] < rect(MOUSE_TURN_LABEL)[1]);
+        assert_eq!(rect(MOUSE_TURN)[1], rect(MOUSE_TURN_LABEL)[1] + LIST_BELOW);
+        // Cancel left, OK right, on one row below the list's box
+        let (ok, cancel) = (rect(1), rect(2));
+        // (the list's box is 8 high: the buttons 8 below it, as below the Video screen's column)
+        assert!(cancel[0] < ok[0] && cancel[1] == ok[1] && ok[1] == rect(MOUSE_TURN)[1] + 16, "{ok:?}");
+        assert!(ok[1] + ok[3] < t.rect[3] && ok[0] + ok[2] < t.rect[2]);
+    }
+
+    #[test]
+    fn the_software_renderers_controls_are_beside_the_renderer_choice_not_under_the_title() {
+        // as Preferences has them where they matter here: the game's at its top, ours below
+        let item = |id, rect| Item { class: Class::Button, id, text: String::new(), style: VISIBLE, ex_style: 0, rect };
+        let items = vec![
+            item(DISPLAY_MODE_LABEL, [7, 7, 69, 8]),
+            item(DISPLAY_MODE, [7, 17, 115, 148]),
+            item(GAME_FULLSCREEN, [156, 19, 113, 9]),
+            item(GAME_COLORING, [156, 34, 113, 9]),
+            item(WINDOW_NOTE, [7, 33, 143, 8]),
+            item(OPTIONS_GROUP, [132, 47, 137, 122]),
+        ];
+        let mut t = Template { style: 0, title: "Preferences".into(), rect: [0, 0, 277, 230], font: None, items };
+        software_layout(&mut t);
+        let rect = |id| t.items.iter().find(|i| i.id == id).map(|i| i.rect);
+        // nothing in the title's rows, all in the right column
+        for id in [DISPLAY_MODE_LABEL, DISPLAY_MODE, GAME_FULLSCREEN, GAME_COLORING, WINDOW_NOTE] {
+            let r = rect(id).unwrap();
+            assert!(r[1] >= 47 && r[0] >= 132, "control {id} at {r:?}");
+        }
+        // the list under its name
+        assert_eq!(rect(DISPLAY_MODE_LABEL).unwrap()[1] + 8, rect(DISPLAY_MODE).unwrap()[1]);
+    }
+
+    #[test]
+    fn cancel_is_on_the_left_and_ok_on_the_right() {
+        // as the game has them, OK first
+        let button = |id, text: &str, rect| Item { class: Class::Button, id, text: text.into(), style: VISIBLE, ex_style: 0, rect };
+        let items = vec![button(1001, "OK", [7, 139, 50, 14]), button(1002, "Cancel", [219, 139, 50, 14])];
+        let mut t = Template { style: 0, title: String::new(), rect: [0, 0, 277, 158], font: None, items };
+        cancel_left(&mut t);
+        let rect = |t: &Template, id| t.items.iter().find(|i| i.id == id).unwrap().rect;
+        assert_eq!((rect(&t, 1002), rect(&t, 1001)), ([7, 139, 50, 14], [219, 139, 50, 14]));
+        // and they stay so
+        cancel_left(&mut t);
+        assert_eq!(rect(&t, 1002), [7, 139, 50, 14]);
+    }
+
+    #[test]
+    fn preferences_start_right_below_their_title() {
+        let item = |id, style, rect| Item { class: Class::Button, id, text: String::new(), style, ex_style: 0, rect };
+        // the first thing shown is far down, something hidden above it
+        let items = vec![item(1, 0, [7, 7, 50, 9]), item(2, VISIBLE, [132, 47, 137, 70]), item(3, VISIBLE, [7, 139, 50, 14])];
+        let mut t = Template { style: 0, title: "Preferences".into(), rect: [0, 0, 277, 158], font: None, items };
+        close_up(&mut t);
+        assert_eq!((t.items[1].rect[1], t.items[2].rect[1], t.rect[3]), (22, 114, 133));
+    }
+
+    #[test]
+    fn the_video_screens_left_column_is_even() {
+        let item = |id| Item { class: Class::ComboBox, id, text: String::new(), style: VISIBLE, ex_style: 0, rect: [7, 0, 111, 100] };
+        let rows = [(RENDERER_LABEL, RENDERER), (RESOLUTION_LABEL, RESOLUTION), (FRAME_RATE_LABEL, FRAME_RATE), (SHOW_FPS_LABEL, SHOW_FPS), (TEXTURES_LABEL, TEXTURES), (MSAA_LABEL, MSAA)];
+        let boxes = [FULLSCREEN, HIGHLIGHT, SKIP_INTRO];
+        let button = |id, rect| Item { class: Class::Button, id, text: String::new(), style: VISIBLE, ex_style: 0, rect };
+        let items = rows.iter().flat_map(|&(label, combo)| [item(label), item(combo)]).chain(boxes.map(item)).chain([button(OPTIONS_GROUP, [132, 47, 137, 122]), button(OK, [7, 139, 50, 14]), button(CANCEL, [219, 139, 50, 14])]).collect();
+        let mut t = Template { style: 0, title: "Video".into(), rect: [0, 0, 277, 230], font: None, items };
+        video_column(&mut t, 49, 115, true);
+        let rect = |t: &Template, id| t.items.iter().find(|i| i.id == id).unwrap().rect;
+        for (k, (label, combo)) in rows.into_iter().enumerate() {
+            let y = 49 + PAUSED_ROW * k as i32;
+            // the list right below its label, the space between the rows
+            assert_eq!([rect(&t, label), rect(&t, combo)], [[7, y, 115, 8], [7, y + 8, 115, 100]], "row {k}");
+        }
+        // the boxes follow, one pitch of their own
+        let below = 49 + PAUSED_ROW * 6;
+        assert_eq!(boxes.map(|id| rect(&t, id)[1]), [below + 2, below + 14, below + 26]);
+        // OK and Cancel below them, the dialog ending there
+        let ok = rect(&t, OK);
+        assert!(ok[1] >= rect(&t, SKIP_INTRO)[1] + rect(&t, SKIP_INTRO)[3]);
+        assert_eq!(t.rect[3], ok[1] + ok[3] + 7);
+        // the software renderer's: without the 3D renderer's rows, no holes
+        video_column(&mut t, 49, 115, false);
+        assert_eq!([rect(&t, FRAME_RATE_LABEL)[1], rect(&t, SHOW_FPS_LABEL)[1]], [49 + PAUSED_ROW, 49 + PAUSED_ROW * 2]);
+        // a column shorter than the group on the right: OK below the group, which the software
+        // renderer does not show and makes no room for
+        t.items.retain(|i| !boxes.contains(&i.id) && ![RESOLUTION, TEXTURES, MSAA].contains(&i.id));
+        video_column(&mut t, 49, 115, true);
+        assert_eq!(rect(&t, OK)[1], 47 + 122 + 8, "below the group");
+        video_column(&mut t, 49, 115, false);
+        assert_eq!(rect(&t, OK)[1], 49 + PAUSED_ROW * 3 + 8, "right below the column");
+    }
+
+    #[test]
+    fn each_key_box_is_one_players_action() {
+        assert_eq!(key_box(0x406), Some(0)); // player 1's forward
+        assert_eq!(key_box(0x409), Some(4)); // and gun
+        assert_eq!(key_box(0x40b), Some(15)); // player 2's forward
+        assert_eq!(key_box(TRANSFORM_BOXES[1]), Some(29));
+        assert_eq!(key_box(1027), None); // "Ok"
     }
 }

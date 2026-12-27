@@ -2,6 +2,7 @@
 //! frame (DirectDraw: menus, the software renderer) uploaded as a texture, or a texture
 //! something else rendered (the Glide scene); a video and the dialog overlay go on top.
 
+use crate::ver::Us;
 use glow::HasContext;
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 use glutin::context::GlProfile;
@@ -71,6 +72,12 @@ pub struct Gl {
     /// what is shown: a texture, its size, whether its pixels are 0RGB/ARGB words (2D frames:
     /// the bytes are B G R A), and the gamma to show it with
     pub shown: (glow::Texture, u32, u32, bool, f32),
+    /// the paused game's picture, darkened (`hold_dimmed`), made at the first pause
+    backdrop: Option<glow::Texture>,
+    /// that picture is shown until a new one comes
+    held: bool,
+    /// the 3D renderer's next picture is its first after the pause: blank, nothing drawn yet
+    blank_due: bool,
     /// V-Sync is on (the swap interval set last)
     vsync: bool,
 }
@@ -81,6 +88,11 @@ thread_local! {
 
 /// A uniform's location in program `p`, asked of the driver once (asking for each in every
 /// picture cost the effects' passes ~0.2 ms).
+/// The game is paused (its state 8): its picture is held (`Gl::hold_dimmed`).
+pub fn game_paused() -> bool {
+    super::mem().rd32(Us(0x511fb8).at()) == 8
+}
+
 pub fn uniform(gl: &glow::Context, p: glow::Program, name: &'static str) -> Option<glow::UniformLocation> {
     UNIFORMS.with_borrow_mut(|u| u.entry((p, name)).or_insert_with(|| unsafe { gl.get_uniform_location(p, name) }).clone())
 }
@@ -194,13 +206,15 @@ uniform sampler2D tex;
 uniform int words;
 uniform int flip;
 uniform float gamma;
+/// how much of the light is taken away (the paused picture)
+uniform float dim;
 in vec2 uv;
 out vec4 color;
 void main() {
     vec4 c = texture(tex, flip != 0 ? vec2(uv.x, 1.0 - uv.y) : uv);
     // 2D frames hold 0RGB/ARGB words: their bytes are B G R A
     if (words != 0) c = c.bgra;
-    color = vec4(pow(c.rgb, vec3(1.0 / gamma)), c.a);
+    color = vec4(pow(c.rgb, vec3(1.0 / gamma)) * (1.0 - dim), c.a);
 }
 "#;
 
@@ -221,10 +235,11 @@ impl Gl {
         let vao = unsafe { gl.create_vertex_array() }.map_err(|e| format!("GL vertex array: {e}"))?;
         let frame = texture(&gl, false);
         upload(&gl, frame, &vec![0; 640 * 480], 640, 480);
-        let overlay = texture(&gl, true);
+        // (by the nearest pixel, as the menu's own picture: smoothed lettering looked soft beside it)
+        let overlay = texture(&gl, false);
         let video = texture(&gl, true);
         // (no V-Sync to set: the browser shows the canvas with its own frames)
-        Ok(Gl { gl, blit, vao, frame, overlay, has_overlay: false, menu_shell: None, menu_shell_active: false, menu_progress: None, menu_section: None, menu_stats_page: super::alternative_menu::StatsPage::CrimeWar, menu_hint: 0, raw_frame: None, stats: None, touch: None, video, video_size: None, shown: (frame, 640, 480, true, 1.0), vsync: false })
+        Ok(Gl { gl, blit, vao, frame, overlay, has_overlay: false, menu_shell: None, menu_shell_active: false, menu_progress: None, menu_section: None, menu_stats_page: super::alternative_menu::StatsPage::CrimeWar, menu_hint: 0, raw_frame: None, stats: None, touch: None, video, video_size: None, shown: (frame, 640, 480, true, 1.0), backdrop: None, held: false, blank_due: false, vsync: false })
     }
 
     /// Create the window with an OpenGL 3.3 context. `vsync` is passed in: the Linux start
@@ -297,14 +312,24 @@ impl Gl {
         let vao = unsafe { gl.create_vertex_array() }.expect("GL vertex array");
         let frame = texture(&gl, false);
         upload(&gl, frame, &vec![0; 640 * 480], 640, 480);
-        let overlay = texture(&gl, true);
+        // (by the nearest pixel, as the menu's own picture: smoothed lettering looked soft beside it)
+        let overlay = texture(&gl, false);
         let video = texture(&gl, true);
-        let g = Gl { gl, surface: Some(surface), context, config, blit, vao, frame, overlay, has_overlay: false, menu_shell: None, menu_shell_active: false, menu_progress: None, menu_section: None, menu_stats_page: super::alternative_menu::StatsPage::CrimeWar, menu_hint: 0, raw_frame: None, stats: None, touch: None, video, video_size: None, shown: (frame, 640, 480, true, 1.0), vsync };
+        let g = Gl { gl, surface: Some(surface), context, config, blit, vao, frame, overlay, has_overlay: false, menu_shell: None, menu_shell_active: false, menu_progress: None, menu_section: None, menu_stats_page: super::alternative_menu::StatsPage::CrimeWar, menu_hint: 0, raw_frame: None, stats: None, touch: None, video, video_size: None, shown: (frame, 640, 480, true, 1.0), backdrop: None, held: false, blank_due: false, vsync };
         (win, g)
     }
 
     /// Show a 2D frame of 0RGB pixels.
     pub fn frame(&mut self, px: &[u32], w: u32, h: u32) {
+        // the paused picture stays: while the game is paused, and after until the 3D renderer,
+        // open again, has its first (the game sends a blank 2D one in between)
+        if game_paused() {
+            return self.hold_dimmed();
+        }
+        if self.held && super::glide::is_open() {
+            return;
+        }
+        self.held = false;
         self.raw_frame = (w == 640 && h == 480).then(|| px.to_vec());
         let composed = self.menu_section.and_then(|section| {
             if w != 640 || h != 480 { return None; }
@@ -323,6 +348,62 @@ impl Gl {
         });
         upload(&self.gl, self.frame, composed.as_deref().unwrap_or(px), w, h);
         self.shown = (self.frame, w, h, true, 1.0);
+    }
+
+    /// Show the 3D renderer's picture, a texture (first row at the bottom), with a gamma.
+    pub fn show(&mut self, tex: glow::Texture, w: u32, h: u32, gamma: f32) {
+        if game_paused() {
+            return self.hold_dimmed();
+        }
+        // (opened again after a pause, the renderer shows one picture before it has drawn any)
+        if self.held && std::mem::take(&mut self.blank_due) {
+            return;
+        }
+        self.held = false;
+        self.shown = (tex, w, h, false, gamma);
+    }
+
+    /// The game is paused: the picture shown is copied, darker, into a texture of our own and
+    /// shown from there until the game goes on, instead of the flat colour the
+    /// game fills its screen with. (The 3D renderer's textures go as the game closes it for the
+    /// pause.) Once held, it stays as it is.
+    pub fn hold_dimmed(&mut self) {
+        if self.held {
+            return;
+        }
+        let (tex, w, h, words, gamma) = self.shown;
+        let gl = &self.gl;
+        let backdrop = *self.backdrop.get_or_insert_with(|| texture(gl, true));
+        upload(gl, backdrop, &vec![0; (w * h) as usize], w, h);
+        unsafe {
+            let fbo = gl.create_framebuffer().expect("GL framebuffer");
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
+            gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(backdrop), 0);
+            gl.viewport(0, 0, w as i32, h as i32);
+            gl.disable(glow::SCISSOR_TEST);
+            gl.disable(glow::BLEND);
+            gl.disable(glow::DEPTH_TEST);
+            gl.color_mask(true, true, true, true);
+            gl.use_program(Some(self.blit));
+            gl.bind_vertex_array(Some(self.vao));
+            gl.active_texture(glow::TEXTURE0);
+            let u = |n: &'static str| uniform(gl, self.blit, n);
+            gl.uniform_4_f32(u("rect").as_ref(), -1.0, -1.0, 1.0, 1.0);
+            gl.uniform_1_i32(u("tex").as_ref(), 0);
+            gl.uniform_1_i32(u("words").as_ref(), words as i32);
+            // (drawn as on the screen: upright, its first row at the bottom as a rendered one's)
+            gl.uniform_1_i32(u("flip").as_ref(), !words as i32);
+            gl.uniform_1_f32(u("gamma").as_ref(), gamma);
+            gl.uniform_1_f32(u("dim").as_ref(), 0.6);
+            gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+            gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
+            gl.uniform_1_f32(u("dim").as_ref(), 0.0);
+            gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+            gl.delete_framebuffer(fbo);
+        }
+        self.shown = (backdrop, w, h, false, 1.0);
+        self.held = true;
+        self.blank_due = true;
     }
 
     pub fn overlay(&mut self, o: Option<(&[u32], u32, u32)>) {

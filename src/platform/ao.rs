@@ -138,9 +138,15 @@ fn cell_key((cx, cy): (i32, i32)) -> u64 {
     key(cx, cy)
 }
 
+/// Whether the projections are kept: the 3D renderer draws and something reads them. It clears
+/// them as it shows each picture; the software renderer never would, and they piled up.
+fn keeping() -> bool {
+    super::dialog::extend::three_d() && depth_wanted()
+}
+
 /// A point the game projected to (x, y) at depth z (`terrain`: a ground vertex).
 pub fn point(x: i32, y: i32, z: i16, terrain: bool) {
-    if z <= 0 {
+    if z <= 0 || !keeping() {
         return;
     }
     let _t = super::fps::timer(super::fps::Phase::Points);
@@ -155,9 +161,14 @@ pub fn point(x: i32, y: i32, z: i16, terrain: bool) {
     });
 }
 
+/// The screen places with a depth kept since the last picture the 3D renderer showed.
+pub fn kept() -> usize {
+    FRAME.with_borrow(|f| f.points.len())
+}
+
 /// A sprite the game projected to the centre (x, y), half size (w, h), at depth z.
 pub fn sprite(x: i16, y: i16, w: i16, h: i16, z: i16) {
-    if z <= 0 {
+    if z <= 0 || !keeping() {
         return;
     }
     let (w, h) = (w.saturating_abs().max(1), h.saturating_abs().max(1));

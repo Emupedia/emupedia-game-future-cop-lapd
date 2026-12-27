@@ -241,7 +241,9 @@ fn two_entries(a: &mut CodeAssembler) -> Result<(), IcedError> {
 #[test]
 fn a_loop_with_two_entries_runs_alike() {
     let snippets = [("two", two_entries as Snippet)];
-    assert_eq!(translated(&snippets, &[], &options()).unwrap().report.tangled, [TEXT]);
+    let report = translated(&snippets, &[], &options()).unwrap().report;
+    assert_eq!(report.tangled, [TEXT]);
+    assert_eq!(report.switches[&TEXT], [2], "a switch for the loop's two ways in, not for the whole function");
     let g = Guest::new(&snippets);
     for (side, count, want) in [(0, 1, 1), (0, 4, 202), (1, 1, 100), (1, 4, 202)] {
         assert_eq!(g.call(0, &[side, count]).r[EAX], want);
@@ -279,4 +281,45 @@ fn the_slot_table_lists_every_function_and_the_hooked_originals() {
         assert_eq!(w[2 + 2 * k..4 + 2 * k], [address, slot]);
     }
     assert_eq!(w[2 + 2 * t.slots.len()] as usize, t.hooked.len());
+}
+
+/// A loop inside another one that has two ways in: `f(side, count)` adds 1 at `a` and 100 at
+/// `b` (starting at `b` when `side` is not 0), and after each `a` ten 1000s in a loop of its own.
+fn a_loop_within_two_entries(a: &mut CodeAssembler) -> Result<(), IcedError> {
+    let mut at_a = a.create_label();
+    let mut at_b = a.create_label();
+    let mut inner = a.create_label();
+    let mut out = a.create_label();
+    a.mov(ecx, dword_ptr(esp + 8))?;
+    a.xor(edx, edx)?;
+    a.cmp(dword_ptr(esp + 4), 0)?;
+    a.jne(at_b)?;
+    a.set_label(&mut at_a)?;
+    a.add(edx, 1)?;
+    a.mov(eax, 10)?;
+    a.set_label(&mut inner)?;
+    a.add(edx, 1000)?;
+    a.dec(eax)?;
+    a.jnz(inner)?;
+    a.dec(ecx)?;
+    a.jz(out)?;
+    a.set_label(&mut at_b)?;
+    a.add(edx, 100)?;
+    a.dec(ecx)?;
+    a.jnz(at_a)?;
+    a.set_label(&mut out)?;
+    a.mov(eax, edx)?;
+    a.ret()?;
+    Ok(())
+}
+
+#[test]
+fn only_the_loop_with_several_ways_in_is_switched() {
+    let snippets = [("within", a_loop_within_two_entries as Snippet)];
+    let report = translated(&snippets, &[], &options()).unwrap().report;
+    assert_eq!(report.switches[&TEXT], [2], "the inner loop stays a loop");
+    let g = Guest::new(&snippets);
+    for (side, count, want) in [(0, 1, 10_001), (0, 4, 20_202), (1, 1, 100), (1, 4, 20_202)] {
+        assert_eq!(g.call(0, &[side, count]).r[EAX], want);
+    }
 }

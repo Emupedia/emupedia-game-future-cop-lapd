@@ -2032,6 +2032,11 @@ fn sst_win_open(c: &mut Cpu) -> u32 {
     ok as u32
 }
 
+/// The 3D renderer is open: the pictures to show are its own.
+pub fn is_open() -> bool {
+    GLIDE.with(|g| g.try_borrow().map_or(true, |g| g.is_some()))
+}
+
 /// For test builds of the browser: whether the renderer's state is in use.
 #[cfg(all(target_arch = "wasm32", feature = "web-test"))]
 pub fn borrowed() -> bool {
@@ -2045,6 +2050,15 @@ pub fn has_depth_buffer() -> bool {
 }
 
 fn sst_win_close(_: &mut Cpu) -> u32 {
+    if super::gl::game_paused() {
+        // the game pauses with its next picture drawn but not shown: what is still batched (the
+        // HUD's numbers) goes in first
+        with(|g, gl| {
+            g.flush(gl);
+            g.resolve(gl);
+        });
+        super::window::with_gl(|gl| gl.hold_dimmed());
+    }
     with(|g, gl| unsafe {
         if let Some((fbo, rb, _)) = g.ms.take() {
             gl.delete_framebuffer(fbo);

@@ -195,7 +195,7 @@ pub fn show_texture(tex: glow::Texture, w: u32, h: u32, gamma: f32) {
     with_window(|window| {
         if let Some(gl) = &mut window.gl {
             super::stats::picture();
-            gl.shown = (tex, w, h, false, gamma);
+            gl.show(tex, w, h, gamma);
             draw(window);
             FRAMES.set(FRAMES.get() + 1);
         }

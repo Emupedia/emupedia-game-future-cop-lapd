@@ -2,6 +2,10 @@
 //! window, a page captures it), its movement to the side turns player 1's robot by as much as
 //! it moved (`dinput::robot_physics`). Not in a network game, whose computers tell each other
 //! only the keys, and not while the map is up.
+//!
+//! The mouse's buttons do actions too, beside the keys (`gamepad::binding_down`): bound on the
+//! game's Keyboard screen (a press for the chosen box) or on the page's bar. An older binding of
+//! a button as an action's only key (controls.txt, "Keyboard: Mouse L") works as before.
 
 use super::advapi32;
 use crate::host::time::Instant;
@@ -55,7 +59,19 @@ pub fn moved(counts: f32) {
 
 /// The turn for this frame of the game.
 pub fn take() -> i32 {
-    MOTION.lock().unwrap_or_else(|e| e.into_inner()).take(Instant::now(), percent())
+    let percent = if used() { percent() } else { 0 };
+    MOTION.lock().unwrap_or_else(|e| e.into_inner()).take(Instant::now(), percent)
+}
+
+/// The Mouse screen's "Use Mouse" (REG_DWORD `UseMouse`, on until switched off): off, the mouse
+/// neither turns the robot nor does an action in a mission; the menus keep it.
+pub fn used() -> bool {
+    advapi32::value("", "UseMouse").and_then(|(_, d)| Some(u32::from_le_bytes(d.get(..4)?.try_into().ok()?))) != Some(0)
+}
+
+/// Its "Ok" or the page's "Steer with": kept, and used at once.
+pub fn set_used(on: bool) {
+    advapi32::set_value("", "UseMouse", 4, &(on as u32).to_le_bytes());
 }
 
 /// The setting in effect.
@@ -70,9 +86,129 @@ pub fn set_percent(percent: u32) {
     advapi32::set_value("", "MouseTurning", 4, &percent.to_le_bytes());
 }
 
+// ---- the buttons, beside the keys ----------------------------------------------------------------
+
+/// The mouse's buttons by their virtual keys: left, right, middle, back, forward.
+pub const BUTTON_KEYS: [u32; 5] = [0x01, 0x02, 0x04, 0x05, 0x06];
+/// What each button does beside the keys: a player (0, 1) times 15 plus an action (the game's
+/// order: controls.txt's 14, then Transform), None nothing.
+pub type Buttons = [Option<u8>; 5];
+/// Out of the box, player 1's: left fires the gun, right the heavy weapon, middle the special one.
+pub const DEFAULT_BUTTONS: Buttons = [Some(4), Some(12), Some(6), None, None];
+
+/// Their names beside a key on the Keyboard screen.
+const BUTTON_NAMES: [&str; 5] = ["Mouse L", "Mouse R", "Mouse M", "Mouse 4", "Mouse 5"];
+
+/// As kept in the registry: a number or "-" a button.
+fn format(buttons: Buttons) -> String {
+    buttons.map(|b| b.map_or("-".into(), |a| a.to_string())).join(",")
+}
+
+/// `format`'s text read; what is no action is nothing.
+fn parse(text: &str) -> Buttons {
+    let mut parts = text.split(',');
+    std::array::from_fn(|_| parts.next().and_then(|p| p.trim().parse().ok()).filter(|&a| a < 30))
+}
+
+/// `button` (0...4) does `action` now; asked again for what it does, it does nothing.
+pub fn toggle(buttons: &mut Buttons, button: usize, action: u8) {
+    buttons[button] = (buttons[button] != Some(action)).then_some(action);
+}
+
+/// Whether a button of `action` is held (`down`: a virtual key's state).
+pub fn held(buttons: Buttons, action: u8, down: impl Fn(u32) -> bool) -> bool {
+    buttons.iter().zip(BUTTON_KEYS).any(|(&b, vk)| b == Some(action) && down(vk))
+}
+
+/// A key's text on the Keyboard screen with the buttons that do `action` beside it (the key
+/// alone, without "Keyboard:"); None when none does.
+pub fn beside(buttons: Buttons, action: u8, key: &str) -> Option<String> {
+    let names: Vec<_> = buttons.iter().zip(BUTTON_NAMES).filter(|&(&b, _)| b == Some(action)).map(|(_, name)| name).collect();
+    (!names.is_empty()).then(|| format!("{} + {}", key.strip_prefix("Keyboard: ").unwrap_or(key), names.join(" + ")))
+}
+
+/// The buttons in effect (REG_SZ `MouseButtons`).
+pub fn buttons() -> Buttons {
+    advapi32::value("", "MouseButtons").map_or(DEFAULT_BUTTONS, |(_, d)| parse(&String::from_utf8_lossy(d.strip_suffix(&[0]).unwrap_or(&d))))
+}
+
+/// Kept, and used at once.
+pub fn set_buttons(buttons: Buttons) {
+    let mut text = format(buttons).into_bytes();
+    text.push(0);
+    advapi32::set_value("", "MouseButtons", 1, &text);
+}
+
+/// The buttons as the open Keyboard screen has them: kept at its "Ok" only.
+static EDIT: Mutex<Option<Buttons>> = Mutex::new(None);
+
+/// The Keyboard screen opens.
+pub fn edit_start() {
+    let now = buttons();
+    *EDIT.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
+}
+
+/// A button (by its virtual key) pressed there for `action`.
+pub fn edit_press(vk: u32, action: u8) {
+    let mut edit = EDIT.lock().unwrap_or_else(|e| e.into_inner());
+    if let (Some(buttons), Some(button)) = (edit.as_mut(), BUTTON_KEYS.iter().position(|&k| k == vk)) {
+        toggle(buttons, button, action);
+    }
+}
+
+/// What the screen shows.
+pub fn shown() -> Buttons {
+    let edit = *EDIT.lock().unwrap_or_else(|e| e.into_inner());
+    edit.unwrap_or_else(buttons)
+}
+
+/// The screen's "Ok".
+pub fn edit_save() {
+    let edited = EDIT.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(edited) = edited {
+        set_buttons(edited);
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{MOST, Motion};
+    use super::{Buttons, DEFAULT_BUTTONS, MOST, Motion, beside, format, held, parse, toggle};
+
+    #[test]
+    fn a_button_does_one_thing_and_a_second_press_frees_it() {
+        let mut buttons = DEFAULT_BUTTONS;
+        toggle(&mut buttons, 1, 7); // the right button: jump instead of the heavy weapon
+        assert_eq!(buttons, [Some(4), Some(7), Some(6), None, None]);
+        toggle(&mut buttons, 3, 7); // and the back button too
+        assert_eq!(buttons[3], Some(7));
+        toggle(&mut buttons, 1, 7); // the right button again: free
+        assert_eq!(buttons, [Some(4), None, Some(6), Some(7), None]);
+    }
+
+    #[test]
+    fn the_kept_text_reads_back() {
+        let buttons: Buttons = [Some(4), None, Some(29), None, Some(0)];
+        assert_eq!(format(buttons), "4,-,29,-,0");
+        assert_eq!(parse(&format(buttons)), buttons);
+        assert_eq!(parse("4,30,x,,2,9"), [Some(4), None, None, None, Some(2)]);
+    }
+
+    #[test]
+    fn an_action_is_held_by_any_of_its_buttons() {
+        let buttons: Buttons = [Some(4), Some(4), Some(6), None, None];
+        assert!(held(buttons, 4, |vk| vk == 0x02));
+        assert!(held(buttons, 6, |vk| vk == 0x04));
+        assert!(!held(buttons, 4, |vk| vk == 0x04));
+        assert!(!held(buttons, 7, |_| true), "an action without a button");
+    }
+
+    #[test]
+    fn the_keyboard_screen_names_the_button_beside_the_key() {
+        let buttons: Buttons = [Some(4), Some(4), Some(6), Some(20), None];
+        assert_eq!(beside(buttons, 4, "Keyboard: J").as_deref(), Some("J + Mouse L + Mouse R"));
+        assert_eq!(beside(buttons, 20, "Keyboard: Space").as_deref(), Some("Space + Mouse 4"));
+        assert_eq!(beside(buttons, 7, "Keyboard: Z"), None);
+    }
     use crate::host::time::Instant;
     use std::time::Duration;
 

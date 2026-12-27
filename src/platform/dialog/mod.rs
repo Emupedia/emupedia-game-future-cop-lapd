@@ -152,10 +152,14 @@ impl Control {
         }
     }
 
-    /// The open list of a combo box.
+    /// The open list of a combo box: as long as its entries need, at most what the template
+    /// keeps for it.
     pub fn drop_rect(&self) -> Option<[i32; 4]> {
         match self.kind {
-            Kind::Combo { open: true, drop, .. } => Some([self.rect[0], self.rect[3] - drop, self.rect[2], self.rect[3]]),
+            Kind::Combo { open: true, drop, ref items, .. } => {
+                let top = self.rect[3] - drop;
+                Some([self.rect[0], top, self.rect[2], top + drop.min(items.len() as i32 * ROW + 4)])
+            }
             _ => None,
         }
     }
@@ -326,9 +330,12 @@ impl Dialog {
             _ => return,
         }
         let c = &self.controls[k];
-        if self.proc_ == 0 {
-            // a message box or one of our own dialogs: a push button ends it (OK saves ours
-            // first), check boxes only toggle
+        if c.ours {
+            let id = c.id;
+            self.then = extend::command(self, id);
+        } else if self.proc_ == 0 {
+            // a message box or one of our own dialogs: a push button of no other use ends it (OK
+            // saves ours first), check boxes only toggle
             if matches!(c.kind, Kind::Push { .. }) {
                 let id = c.id;
                 if id == 1 {
@@ -336,9 +343,6 @@ impl Dialog {
                 }
                 self.result = Some(id);
             }
-        } else if c.ours {
-            let id = c.id;
-            self.then = extend::command(self, id);
         } else {
             if matches!(c.kind, Kind::Push { .. }) && c.text.trim().eq_ignore_ascii_case("ok") {
                 extend::ok(self);
@@ -968,7 +972,6 @@ fn run(c: &mut Cpu, mut d: Dialog, param: u32) -> u32 {
     let hwnd = d.hwnd;
     let first = d.controls.first().map_or(0, |c| c.hwnd);
     let proc_ = d.proc_;
-    #[cfg(target_arch = "wasm32")]
     let template = d.template;
     d.focus = d.controls.iter().position(|c| c.interactive());
     stack().dialogs.push(d);
@@ -991,6 +994,9 @@ fn run(c: &mut Cpu, mut d: Dialog, param: u32) -> u32 {
         if let Some(r) = done {
             stack().dialogs.retain(|d| d.hwnd != hwnd);
             redraw();
+            if template == extend::PREFERENCES {
+                extend::switch_renderer(c);
+            }
             #[cfg(target_arch = "wasm32")]
             extend::keep_settings(c, template);
             return r;
@@ -1142,6 +1148,11 @@ pub fn pad_shown() -> bool {
     stack().dialogs.last().is_some_and(|d| d.pad.is_some())
 }
 
+/// What a dialog shows has changed from outside it.
+pub fn mark_dirty() {
+    stack().dirty = true;
+}
+
 /// Whether any dialog is open.
 pub fn any_open() -> bool {
     !stack().dialogs.is_empty()
@@ -1150,6 +1161,14 @@ pub fn any_open() -> bool {
 /// Whether a dialog made from template `template` is open.
 pub fn is_open(template: u32) -> bool {
     stack().dialogs.iter().any(|d| d.template == template)
+}
+
+/// The box of control `id` in the open dialog made from `template`, in overlay pixels (a combo
+/// box's without its list).
+pub fn face_in(template: u32, id: u32) -> Option<[i32; 4]> {
+    let mut s = stack();
+    let d = s.dialogs.iter_mut().rev().find(|d| d.template == template)?;
+    d.control(id).filter(|c| c.visible).map(|c| c.face())
 }
 
 /// The text of control `id` in the open dialog made from template `template`.
@@ -1168,7 +1187,13 @@ pub fn rect(hwnd: u32) -> Option<[i32; 4]> {
 
 fn dialog_box_param(c: &mut Cpu) -> u32 {
     let (tmpl, proc_, param) = (arg(c, 1), arg(c, 3), arg(c, 4));
-    open(c, ResId::from_guest(tmpl), proc_, param)
+    let id = ResId::from_guest(tmpl);
+    // the main menu's Preferences: a menu of screens first, as the pause menu is; the game's
+    // dialog is its Video screen (opened by that menu and the pause menu, past this)
+    if matches!(id, ResId::Id(extend::PREFERENCES)) {
+        return show(c, extend::MENU, extend::template(extend::MENU), 0, 0);
+    }
+    open(c, id, proc_, param)
 }
 
 /// Build dialog `id` and run it with procedure `proc_` until it ends.
@@ -1261,7 +1286,8 @@ pub fn help(c: &mut Cpu) {
 }
 
 /// Build a dialog from template `t` (resource id or one of ours: `tid`) and run it.
-fn show(c: &mut Cpu, tid: u32, t: Template, proc_: u32, param: u32) -> u32 {
+fn show(c: &mut Cpu, tid: u32, mut t: Template, proc_: u32, param: u32) -> u32 {
+    extend::cancel_left(&mut t);
     let hwnd = {
         let mut s = stack();
         s.serial = s.serial.wrapping_add(1);
@@ -1362,6 +1388,38 @@ fn message_box(c: &mut Cpu) -> u32 {
 #[cfg(test)]
 mod keyboard_focus_tests {
     use super::*;
+
+    #[test]
+    fn an_open_list_is_as_long_as_its_entries() {
+        let combo = Item { class: Class::ComboBox, id: 1, text: String::new(), style: WS_VISIBLE | 3, ex_style: 0, rect: [10, 10, 80, 100] };
+        let t = Template { style: 0, title: String::new(), rect: [0, 0, 100, 150], font: None, items: vec![combo] };
+        let mut d = Dialog::new(0x00da_0100, 0, 0, &t);
+        let c = &mut d.controls[0];
+        let Kind::Combo { items, open, .. } = &mut c.kind else { panic!("a combo box") };
+        items.extend(["Software", "WebGL2"].map(|s| (s.to_string(), 0)));
+        *open = true;
+        let (face, list) = (c.face(), c.drop_rect().unwrap());
+        assert_eq!([list[1], list[3] - list[1]], [face[3], 2 * ROW + 4], "below the box, two rows and their margin");
+        // more entries than fit: no longer than the template keeps for the list
+        let Kind::Combo { items, .. } = &mut c.kind else { unreachable!() };
+        items.extend((0..30).map(|k| (k.to_string(), k)));
+        assert_eq!(c.drop_rect().unwrap()[3], c.rect[3]);
+    }
+
+    #[test]
+    fn a_menu_button_opens_its_screen_and_the_menu_stays() {
+        let mut d = Dialog::new(0x00da_0100, extend::MENU, 0, &extend::template(extend::MENU));
+        let mut out = Vec::new();
+        let buttons: Vec<_> = (0..d.controls.len()).filter(|&k| matches!(d.controls[k].kind, Kind::Push { .. })).collect();
+        let (back, screens) = buttons.split_last().expect("buttons");
+        for &k in screens {
+            d.click(k, &mut out);
+            assert!(d.then.take().is_some(), "{} opens its screen", d.controls[k].text);
+            assert_eq!(d.result, None, "{} leaves the menu open", d.controls[k].text);
+        }
+        d.click(*back, &mut out);
+        assert_eq!(d.result, Some(2), "Back leaves it");
+    }
 
     #[test]
     fn tab_focus_wraps_and_skips_hidden_disabled_and_non_tab_controls() {

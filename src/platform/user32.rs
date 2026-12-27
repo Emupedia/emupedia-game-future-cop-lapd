@@ -263,6 +263,12 @@ fn take_hooked(c: &mut Cpu, min: u32, max: u32, remove: bool) -> Option<Msg> {
             .map(|h| h.2)
             .collect();
         let mouse = controller_mouse_button(&m, &hooks);
+        // a mouse button for a key's box is bound beside its key (`mouse.rs`)
+        if let Some(action) = mouse.and_then(|_| dialog::extend::key_box(mem().rd32(CONTROLLER_FIELD.at()))) {
+            super::mouse::edit_press(mouse.unwrap_or(0), action);
+            dialog::mark_dirty();
+            continue;
+        }
         if !is_keyboard_hook_message(m.msg) && mouse.is_none() {
             return Some(m);
         }

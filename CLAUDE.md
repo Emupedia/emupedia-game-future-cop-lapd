@@ -24,6 +24,18 @@ by `wasm/tools/landing-art.mjs`.) `game_files/` is git-ignored.
 - Prefers clean Rust over generated C; performance comes later ("ordentlicher Rust Code,
   optimieren wir hinterher").
 
+## The user's rules
+
+- Every dialog and screen: **Cancel on the left, OK on the right** (in the game's dialogs:
+  `extend::cancel_left`, applied to every dialog as it opens). Checks click a dialog's controls by
+  their ids (`press`, `choose` in `wasm/test/game.mjs`), not by where they are.
+- Tests fail fast: a run stops at the first failed check (never `FCOP_KEEP_GOING`), and checks
+  run one after another, never in parallel. A failed build or step stops the whole chain too
+  (`set -e -o pipefail`, scripts that exit non-zero): nothing runs on a stale build.
+- Test through `node wasm/test/run.mjs`: it runs only what the changed files call for
+  (`wasm/test/select.mjs`; a new file without a rule there runs everything), skips what passed on
+  those files already, and builds first when the site is stale. `--all` before publishing.
+
 ## How it works
 
 - `docs/` is reserved for the built browser site (GitHub Pages), as in the other ports: put no
@@ -149,7 +161,7 @@ by `wasm/tools/landing-art.mjs`.) `game_files/` is git-ignored.
   the pad's own bindings besides controls.txt (`gamepad.txt`, 14 per player, controls.txt's
   format, default our Xbox profile; pad i for player i only): binding_down 0x4162a0 is hooked
   (game's binding or ours; it notes each action's stick amount for the analog movement hooks),
-  our "Gamepad" buttons (Preferences beside "Controller", pause bar) open the Controller dialog
+  our "Gamepad" buttons (the Preferences menu and the pause bar) open the Controller dialog
   113 with ours swapped into 0x511c20 (`begin`/`end`), keys not passed to its keyboard hook,
   its save 0x417bc0 writing gamepad.txt. The game's own way in is called "Keyboard" there: it
   binds no pad input (joy_capture) and offers only the Keyboard profile (the pad profiles,
@@ -303,11 +315,20 @@ by `wasm/tools/landing-art.mjs`.) `game_files/` is git-ignored.
   its movement to the side is added to player 1's heading (actor +0xb0) after robot_physics, as
   far as it moved (100%: 4096 counts a turn, at most a quarter a frame; movement older than 250 ms,
   a pause or loading, turns nothing; not in network games nor with the map up). REG_DWORD
-  `MouseTurning`, percent, default 100: "Mouse Turning" in Preferences (below Audio; from the pause
-  bar the column's fifth row) and the bar's Mouse controls. In the browser Capture mouse is the
+  `MouseTurning`, percent, default 100: "Mouse Turning" on the Mouse screen and in the bar's Mouse
+  controls. REG_DWORD `UseMouse`, default on: "Use Mouse" on the Mouse screen, "Steer with" in the
+  bar (our `<select id="control">` in the shell's model); off, no turning, no mouse button does an
+  action (an older mouse key binding neither) and a click captures nothing; the menus keep the
+  mouse. In the browser Capture mouse is the
   shell's button (`options.capture`); the page keeps a pointer of its own for the menus while
   captured, a click on a mission captures (unless "Capture mouse on click" is off) and a menu that
   opens gives a mission's capture back (`wasm/test/capture.mjs`).
+  Mouse buttons do actions beside the keys (`mouse.rs` too): REG_SZ `MouseButtons`, one of each
+  button (left, right, middle, back, forward) as player * 15 + action or "-", default
+  "4,12,6,-,-"; `gamepad::binding_down` adds them; on the Keyboard screen a button pressed for a
+  key box toggles it (`user32`, kept at Ok, drawn "J + Mouse L" by `extend::drawn_text`; the box
+  ids by action in `extend::KEY_BOXES`); the bar's Redefine mouse buttons writes them
+  (`shell_mouse_bind`). An older binding of a button as an action's only key still works.
 - `transform.rs`: a Transform binding (issue #67). The game transforms while Action and Change
   Target are held (robot_physics 0x442120 at 0x4421a3: robot bits 0x2000000 / 0x800000, made by
   0x4464e0 from read_controls' 0x400000 / 0x800000). The binding tables (0x511c20 / 0x511ca0)
@@ -343,6 +364,13 @@ by `wasm/tools/landing-art.mjs`.) `game_files/` is git-ignored.
   A clicked last, once (`dialog::pad_capture`): its first box waits from the start and took
   the pad's first move. `extend::pad_click`: a pad save to an unused slot gets the name
   "Save <slot>" (the game refuses "-EMPTY-").
+- The pause picture (`gl.rs`, `Gl::hold_dimmed`): pausing (game state 8, mission loop 0x407d70)
+  closes Glide, sets 640x480 and fills the screen with a flat colour before the pause bar; that
+  showed as a black and a purple flash and hid the game. Instead the last picture is copied,
+  darkened, and shown until the game goes on: at grSstWinClose the batch still waiting (the HUD's
+  numbers: the game pauses with a picture drawn, not shown) is drawn first, 2D pictures are dropped
+  while paused and until the reopened Glide shows its own, and Glide's first one, blank, is
+  skipped. Software renderer alike (its 2D pictures).
 - `walker.rs`: hook of the Glide display list walker 0x4393e0 (display list layout in its
   header). Precise mode points the resolution's jump table entry (0x43a168) at the plain
   path 0x4397cd, so vertices arrive in 2560x1920 units; text (type 6, game pixels) is drawn in
@@ -356,6 +384,19 @@ by `wasm/tools/landing-art.mjs`.) `game_files/` is git-ignored.
   `wide::terrain_vertex`), 0x4537f0 group tiles with 0x453930 / 0x453e90 (records appended to
   the display list). ~675 -> ~729 fps standing in the first mission. `FCOP_TERRAIN=0` the game's,
   `=check` compares the vertex buffer and the records (524288 groups the same, also wide).
+- `sw_raster.rs`: the software renderer's polygons in Rust (hook of the game's polygon call
+  0x45b31f, type at [0x48cd0c]): the clip test 0x45b5da, the fan 0x45b688 (which copies its
+  first vertex along the buffer), the triangle 0x45b6db with gradients 0x45b7cc (24-bit
+  truncation on exact doubles) and the P5 pixel loops of all fifteen types (table 0x48cd10:
+  untextured added / subtracted, textured plain / half-mixed / added / subtracted, lit per
+  polygon, shaded by levels, coloured, white). In the browser a picture's drawing went from
+  ~70% of ~83 ms to a few ms. `FCOP_SW=0` the game's, `=check` compares polygon by polygon,
+  each also as another type in turn, so the rare ones are checked too.
+- `sw_walk.rs`: the software display list walker 0x40cc30 in Rust (`walk.rs` is Glide's):
+  culling, each mode's coordinate conversion in place, the flat-shading option; its drawers
+  (0x4112f0, 0x411090 point, 0x410be0 line, 0x40d3d0 polygon, 0x4102d0 sprite, 0x410520 block)
+  are still the game's. `=walk` compares whole frames (`wasm/test/sw-raster.mjs` runs both
+  compare modes: 2026-12-27 all the same).
 - `light.rs`: three settings, boxes below the gamma slider (the 3DFX Options group three rows
   taller). Texture Coloring (REG_DWORD `TextureColoring`, default on; `FCOP_COLORING=0/1`):
   a textured polygon's colour byte 0x80 = texture as it is, up to 2x brighter; the Glide
@@ -791,25 +832,41 @@ by `wasm/tools/landing-art.mjs`.) `game_files/` is git-ignored.
   draws them into a 640x480 ARGB overlay (`window::set_overlay`, stretched over the frame) with
   `font.rs` (public-domain 8x8 font, set proportionally). Where the menu's art is there, the
   dialogs look like the main menu (`skin.rs` reads it from the player's `febmp.bin` at run time:
+  drawn by the nearest pixel as the menu, rounded, framed like the menu's weapon pictures;
   a count and then 16-bit BMPs, plate 64, button 81/82, arrows 124/125; lettering Orbitron via
-  `ab_glyph`; `skinned.rs` draws: plate, handles beside it where there is room, pill buttons gold
+  `ab_glyph`; `skinned.rs` draws: plate (the handles stay the main menu's alone), pill buttons gold
   when pointed at or chosen by pad, dark fields). The game's "3DFX Options" group is titled
-  "Video Preferences"; the browser offers the renderer too (Software, or WebGL2 = `Group` 3Dfx,
-  taken at the next load). `extend.rs` is where our own
+  "Video Preferences"; the browser offers the renderer too (Software, or WebGL2 = `Group` 3Dfx),
+  from the main menu, a paused mission and the bar (`shell_renderer`, applied while nothing is
+  drawn): `extend::take_over` sets the game's renderer number [0x511f90] and its flags as its
+  start (0x45adbb) would, fetching glide2x's functions (0x411680) if it started in software;
+  the game opens the renderer at each mission's start and after a pause. It uploads the textures
+  then from 14 pages (buffer [0x511fbc]) that it only makes (at its start, 0x415be0) and fills (as
+  it loads) with the 3D renderer on: the loaders 0x451160, 0x4483d0, 0x435a10 are hooked
+  (`extend::load_pages`) to always do both, else a mission begun in software and switched in a
+  pause showed nothing textured (checked both ways mid-mission, from a software start,
+  `renderer.mjs`). With the software renderer Preferences put
+  the game's own display controls in the right column (`software_layout`). `extend.rs` is
+  where our own
   settings go: change a template before it is built (`adjust`), fill our controls after the
   game's WM_INITDIALOG (`init`), handle them (`command`, which may name a dialog to open
   on top: the modal loop runs it), save them on OK (`ok`); our
   controls have ids from 0x7E00 and the game's procedure never sees them. The pause bar
-  (166, "Game Paused" over its buttons, one above the other: Resume, Abort, Display, Audio,
-  Keyboard, Gamepad)
-  gets a "Display" button: Preferences (101) with the game's procedure 0x402030 (not
-  its caller 0x402000, which resets the game state), without Renderer, Display Mode,
-  FullScreen, Controller and Audio, our rows in the left column.
+  (166, "Game Paused" over its buttons, one above the other: Resume, Video, Audio,
+  Keyboard, Mouse, Gamepad, Abort). The main menu's Preferences is our menu made the same way
+  (`extend::MENU`: Video, Audio, Keyboard, Mouse, Gamepad, Back), shown instead of the game's
+  DialogBoxParamA(101) (`dialog_box_param`). Audio and Keyboard open the game's dialogs (152 with
+  0x402930, 113 with 0x402bb0), Mouse our screen (`extend::MOUSE_SCREEN`), and "Video" (both
+  menus) is the game's Preferences (101) with its procedure 0x402030 (not its caller 0x402000,
+  which resets the game state), titled "Video", without its Controller and Audio buttons: our rows
+  one column on the left (`video_column`), the game's "Video Preferences" group on the right; from
+  the pause bar also without the game's Display Mode and FullScreen.
   The game never saves its Filtering box (byte [0x48c154], 1 at start) or gamma slider (dword
   [0x511fc8], 0 at start; issue #19): `ok` saves them as REG_DWORD `Filtering` / `Gamma`,
   `extend::restore` writes them back into memory before the game runs.
   Advanced Graphics (`extend::ADVANCED`): our own dialog, not from the EXE (`extend::template`,
-  no game procedure: its push buttons end it, OK (id 1) runs `extend::ok` first), opened by
+  no game procedure: a push button of ours goes to `extend::command`, any other ends it, OK (id 1)
+  running `extend::ok` first), opened by
   the "Advanced Graphics..." button below the lighting boxes (3DFX Options, Glide only;
   `After::Ours`): only for the new effects (PLAN.md 2a): Ambient Occlusion, Dynamic Lights. Every
   setting there applies

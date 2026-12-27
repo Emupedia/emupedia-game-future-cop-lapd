@@ -100,6 +100,13 @@ pub fn dialog_has(template: u32, id: u32) -> bool {
     platform::dialog::text_in(template, id).is_some()
 }
 
+/// Where control `id` of the open dialog made from `template` is: [x0, y0, x1, y1] in the
+/// menu's 640x480, empty when it has none shown.
+#[wasm_bindgen]
+pub fn dialog_place(template: u32, id: u32) -> Vec<i32> {
+    platform::dialog::face_in(template, id).map_or(Vec::new(), |r| r.to_vec())
+}
+
 /// The size missions are drawn at.
 #[wasm_bindgen]
 pub fn render_size() -> Vec<u32> {
@@ -126,6 +133,41 @@ pub fn player_heading() -> i32 {
         0 => -1,
         actor => i32::from(m.rd16(actor + 0xb0) & 0xfff),
     }
+}
+
+/// Where the game is: 4 playing a mission, 8 paused; -1 in the main menu.
+#[wasm_bindgen]
+pub fn game_state() -> i32 {
+    let m = platform::mem();
+    match m.rd32(Us(0x511fb8).at()) {
+        0 if m.rd8(Us(0x499a9c).at()) != 0 => -1,
+        state => state as i32,
+    }
+}
+
+/// The software renderer's triangle: 0 the game's code, 1 ours, 2 both compared.
+#[wasm_bindgen]
+pub fn sw_mode(mode: u32) {
+    platform::sw_raster::set_mode(mode);
+}
+
+/// Compare mode's counts: triangles compared, triangles that differed, other kinds left to the
+/// game.
+#[wasm_bindgen]
+pub fn sw_counts() -> Vec<u32> {
+    platform::sw_raster::counts().to_vec()
+}
+
+/// The projected points kept for the 3D renderer's passes.
+#[wasm_bindgen]
+pub fn depth_points() -> u32 {
+    platform::ao::kept() as u32
+}
+
+/// The software walker's frame check: frames compared, frames that differed.
+#[wasm_bindgen]
+pub fn sw_walks() -> Vec<u32> {
+    platform::sw_walk::counts().to_vec()
 }
 
 #[wasm_bindgen]

@@ -107,6 +107,20 @@ fn to_rgb(p: u16) -> u32 {
     e(r) << 16 | e(g) << 8 | e(b)
 }
 
+/// Pixels of a surface (`bpp` 8: through its palette; else 555) as the window's: a row at a
+/// time, as the software renderer's picture is shown every frame.
+fn convert(out: &mut [u32], src: &[u8], bpp: u32, palette: Option<&[u32]>) {
+    if bpp == 8 {
+        for (o, &i) in out.iter_mut().zip(src) {
+            *o = palette.and_then(|p| p.get(i as usize)).copied().unwrap_or(0);
+        }
+    } else {
+        for (o, p) in out.iter_mut().zip(src.chunks_exact(2)) {
+            *o = to_rgb(u16::from_le_bytes([p[0], p[1]]));
+        }
+    }
+}
+
 /// When the primary surface changed without being shown yet. Blits only mark it: the game
 /// draws a screen in many blits, and showing each one makes the menu flicker as it builds up.
 /// It is shown when the game gets its messages again (`show_pending`), at a flip, or 50 ms
@@ -146,25 +160,19 @@ fn present(d: &DirectDraw) {
         return;
     }
     let m = mem();
-    let pal = d.palettes.get(&s.palette);
+    let pal = d.palettes.get(&s.palette).map(|p| &p[..]);
     let mut out = vec![0u32; (w * h) as usize];
-    for y in 0..h {
+    // the part of each row the surface covers
+    let (from, to) = ((-x0).max(0), (s.w as i32 - x0).min(w));
+    for y in (0..h).filter(|_| from < to) {
         let sy = y + y0;
         if sy < 0 || sy >= s.h as i32 {
             continue;
         }
-        for x in 0..w {
-            let sx = x + x0;
-            if sx < 0 || sx >= s.w as i32 {
-                continue;
-            }
-            let a = s.pixels + sy as u32 * s.pitch;
-            out[(y * w + x) as usize] = if s.bpp == 8 {
-                pal.map_or(0, |p| p[m.rd8(a + sx as u32) as usize])
-            } else {
-                to_rgb(m.rd16(a + 2 * sx as u32))
-            };
-        }
+        let bytes = if s.bpp == 8 { 1 } else { 2 };
+        let row = &mut out[(y * w + from) as usize..(y * w + to) as usize];
+        let at = s.pixels + sy as u32 * s.pitch + bytes * (from + x0) as u32;
+        convert(row, m.slice(at, bytes as usize * row.len()), s.bpp, pal);
     }
     super::window::present(&out, w as u32, h as u32);
 }
@@ -893,3 +901,23 @@ static CLIPPER: &[Import] = &[
 ];
 
 pub const IMPORTS: &[Import] = &[("DirectDrawCreate", 3, direct_draw_create), ("DirectDrawEnumerateA", 2, direct_draw_enumerate)];
+
+#[cfg(test)]
+mod tests {
+    use super::convert;
+
+    #[test]
+    fn a_row_of_a_surface_as_the_window_shows_it() {
+        // 16 bit (555): red, green, blue
+        let mut out = [1; 3];
+        convert(&mut out, &[0x00, 0x7c, 0xe0, 0x03, 0x1f, 0x00], 16, None);
+        assert_eq!(out, [0xff0000, 0x00ff00, 0x0000ff]);
+        // 8 bit: through the palette, black without one
+        let palette = [0x112233, 0x445566];
+        let mut out = [1; 2];
+        convert(&mut out, &[1, 0], 8, Some(&palette));
+        assert_eq!(out, [0x445566, 0x112233]);
+        convert(&mut out, &[1, 0], 8, None);
+        assert_eq!(out, [0, 0]);
+    }
+}

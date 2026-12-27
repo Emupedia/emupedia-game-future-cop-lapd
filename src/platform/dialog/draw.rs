@@ -21,7 +21,7 @@ const PAD: u32 = 0xffff_d040;
 const PAD_SOFT: u32 = 0x60ff_d040;
 
 pub(super) struct Canvas {
-    px: Vec<u32>,
+    pub(super) px: Vec<u32>,
     /// x0 y0 x1 y1: drawing stays inside
     pub(super) clip: [i32; 4],
 }
@@ -190,7 +190,8 @@ fn control(cv: &mut Canvas, d: &Dialog, k: usize, modern: bool) {
     }
     let r = c.rect;
     let fg = if c.enabled { TEXT } else { TEXT_OFF };
-    let text = plain(&c.text);
+    let beside = super::extend::drawn_text(d.template, c.id, &c.text);
+    let text = plain(beside.as_deref().unwrap_or(&c.text));
     let hot = d.hot == Some(k) && c.interactive();
     match &c.kind {
         Kind::Push { default } => {

@@ -167,26 +167,30 @@ It can also be selected or deselected in Audio preferences.
 - Videos as large as the window allows
 - [Replacement textures](#replacement-textures) (HD textures)
 
-You find all of this in the game's Preferences. During a mission, "Display" in the pause menu
-opens them too, and changes show right away.
+You find all of this under **Preferences → Video**. During a mission, "Video" in the pause menu
+opens it too, and changes show right away.
 
 **Controls**
 - Player 1 plays with the arrow keys
 - A new camera close behind the robot
 - [Gamepads](#gamepads), in the menus too
-- Mouse buttons can be assigned to actions, including the side buttons
+- Mouse buttons can be assigned to actions beside the keys, including the side buttons. Out of
+  the box the left one fires the gun, the right one the heavy weapon, the middle one the special
+  weapon
 
-  In the Keyboard dialog, select an action and press the mouse button you want. For the left
-  button, click the selected action a second time.
-- The mouse turns you in a mission: move it to the side. **Mouse Turning** in Preferences sets how
-  far, or turns it off. (Not in network games.)
+  In the Keyboard dialog, select an action and press the mouse button you want: it works beside the
+  action's key. Press it again to take it away. For the left button, click the selected action a
+  second time.
+- The mouse turns you in a mission: move it to the side. **Preferences → Mouse** (or "Mouse" in the
+  pause menu) sets how far (**Mouse Turning**), and **Use Mouse** switches it off altogether, buttons
+  included, to play with the keys alone. (Turning is not in network games.)
 
 **More**
 - [Modern graphics effects](#modern-graphics-effects): shadows, lighting and more
 - [Network play](#network-play) over the local network or the internet
 - [Sounds export](#sounds-export): all sounds and music as WAV files
 - Autosave: your menu progress is saved after each mission and when you confirm exit, to `game_files/FCopLAPD/autosave.cfg`, separate from the manual saves in `save.cfg`. It is loaded when the game starts; loading a manual save overrides it.
-- **Skip Intro Videos** in Preferences (off by default) skips the logo and intro videos at startup.
+- **Skip Intro Videos** in Preferences → Video (off by default) skips the logo and intro videos at startup.
 - **Help** in the menu offers the help video, the credits video or the PlayStation manual (opens in your browser). The credits no longer play when you quit.
 
 ## Modern graphics effects
@@ -194,7 +198,7 @@ opens them too, and changes show right away.
 fcop can add effects the original never had. They are all optional, and you can turn each one
 on or off while playing.
 
-You find them in Preferences, in the 3DFX Options, behind the button **Advanced Graphics...**.
+You find them under Preferences → Video, in Video Preferences, behind the button **Advanced Graphics...**.
 
 | Effect | What it does |
 | --- | --- |

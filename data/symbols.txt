@@ -20,9 +20,16 @@
 0x4130f0  clock_ticks_2           ticks since another start (0x49fe80)
 
 ## Rendering (render block of frame_one_view, in this order)
+0x415660  textures_upload         at a mission's start and after a pause: the 14 pages at [0x511fbc] to Glide (their TMU addresses to 0x511f00)
+0x415700  texture_page_3d         a page into the buffer at [0x511fbc], in the 3D renderer's layout when it is on
+0x415a30  renderer_open           opens the chosen renderer (after a pause too); ends with textures_upload
+0x415be0  renderer_setup          at the game's start: the buffer at [0x511fbc] (1.75 MB) only for the 3D renderer
 0x426eb0  render_begin            camera matrix setup
 0x42fe20  static_objects_draw     (row, column, entries) the static objects of the view's 5x5 window of grid [0x4a13fc] (row bytes [0x4a3b00 + 2 * view], entries 0x50dc80 + 0x1f4 * view: +0 mask of the cell's 4x4 parts seen, against object +0x4e); animates them, marks cells +4 with the game time, model_draw each
+0x435a10  load_page_13            (hooked: extend.rs) a small page, with the 3D renderer also into the buffer
 0x437310  ?                       (a, b, view data) called by render_world between terrain and static objects
+0x4483d0  load_pages_11_12        (hooked: extend.rs) two made pages, likewise ("?")
+0x451160  load_texture_page       (hooked: extend.rs) a mission's page: software data and shade tables, with the 3D renderer also texture_page_3d
 0x452880  render_visibility       (0, player, &view) what is visible
 0x452a20  static_window_visible?  (row, column, entries, ...) the 5x5 window's masks of parts seen (via 0x452de0 / terrain_cell_visible)
 0x44fd20  actor_grid_build        logic in the render block: rebuilds actor_grid (hits use it), empties per-frame lists; skipped when paused
@@ -122,6 +129,7 @@
 0x405980  net_init                CoInitialize, events (receive, quit), the receive thread
 0x405a90  net_send                (guaranteed?, 0, data, size) Send(from our player, to all players)
 0x405ae0  net_poll                (&net, buf) Receive(DPRECEIVE_ALL): system messages to net_system_message, the first game message into buf
+0x511fbc  textures_3d             the 3D renderer's copy of the 14 pages, or 0
 0x512040  net                     DirectPlay object, +4 receive event, +8 our player id, +0xc nonzero on the host
 0x415f30  file_reader_thread      async file reader (one-slot mailbox with file_read_done)
 0x416bf0  file_read_done

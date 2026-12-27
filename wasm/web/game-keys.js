@@ -1,6 +1,6 @@
-// The shell's "Redefine keyboard keys" (see wasm/shell/web/gamekeys.js) over the game's binding
-// tables (platform::shell): the keyboard key of each action, both players', by its Windows virtual
-// key. Plain logic.
+// The shell's "Redefine keyboard keys" and "Redefine mouse buttons" (see wasm/shell/web/gamekeys.js)
+// over the game's bindings (platform::shell): the keyboard key of each action, both players', by
+// its Windows virtual key, and beside them the action of each mouse button. Plain logic.
 
 // the game's actions, in the order of its tables: id, name, group
 const ACTIONS = [
@@ -39,7 +39,7 @@ const NAMES = {
 };
 const nameOf = (code) => NAMES[code] ?? code.replace(/^Key|^Digit/, '').replace(/^Numpad(\d)$/, 'Numpad $1');
 
-// the mouse's buttons, which the game binds as keys (their virtual keys)
+// the mouse's buttons by their virtual keys, in the game's order of them (platform::mouse)
 const MOUSE = [
 	{ key: '1', label: 'Left button', paints: 'left' },
 	{ key: '2', label: 'Right button', paints: 'right' },
@@ -56,9 +56,12 @@ const actions = ['p1', 'p2'].flatMap((player, p) =>
 const actionAt = new Map(actions.map((a) => [a.at.join(), a.id]));
 const placeOf = new Map(actions.map((a) => [a.id, a.at]));
 
-/** The keys provider over `state()` (`{keys: [[vk, ...], [...]]}`, null before the game starts),
- * `bind(player, action, vk)` (0: none), `reset()` and `vk(code)` (0: the game has no such key). */
-export function createGameKeys({ state, bind, reset, vk }) {
+const buttonOf = (key) => MOUSE.findIndex((b) => b.key === String(key));
+
+/** The keys provider over `state()` (`{keys: [[vk, ...], [...]], mouse: [player * 15 + action or
+ * -1, ...]}`, null before the game starts), `bind(player, action, vk)` (0: none),
+ * `bindMouse(button, player * 15 + action or -1)`, `reset()` and `vk(code)` (0: no such key). */
+export function createGameKeys({ state, bind, bindMouse, reset, vk }) {
 	let codes; // virtual key -> code, made once the runtime answers
 	let moved = null; // the key an action had before the one just bound to it
 	const codeOf = (key) => {
@@ -73,11 +76,17 @@ export function createGameKeys({ state, bind, reset, vk }) {
 	};
 	const read = () => {
 		const out = {};
-		state()?.keys.forEach((player, p) =>
+		const now = state();
+		now?.keys.forEach((player, p) =>
 			player.forEach((key, a) => {
-				if (key && !(String(key) in out)) out[String(key)] = actionAt.get([p, a].join());
+				// (a mouse button bound as an older key: the buttons' own list says what they do)
+				if (key && buttonOf(key) < 0 && !(String(key) in out)) out[String(key)] = actionAt.get([p, a].join());
 			}),
 		);
+		now?.mouse.forEach((at, button) => {
+			const action = at >= 0 && actionAt.get([Math.floor(at / 15), at % 15].join());
+			if (action) out[MOUSE[button].key] = action;
+		});
 		return out;
 	};
 	return {
@@ -95,6 +104,12 @@ export function createGameKeys({ state, bind, reset, vk }) {
 		code: (key) => (MOUSE.some((b) => b.key === String(key)) ? '' : codeOf(key)),
 		read,
 		bind(key, id) {
+			const button = buttonOf(key);
+			if (button >= 0) {
+				const place = id && placeOf.get(id);
+				bindMouse(button, place ? place[0] * 15 + place[1] : -1);
+				return;
+			}
 			// the shell binds the new key first and frees the old one after it: the game has
 			// freed it then, and it may still be another action's
 			if (!id && key === moved) {

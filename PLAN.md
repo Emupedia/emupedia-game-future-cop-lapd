@@ -93,8 +93,8 @@ Next:
   the user natively)
 - [ ] "Show FPS" in Preferences (and the launcher) is a drop-down: off, or one of the four corners
   (2026-12-27; checked in the browser, to be checked by the user natively)
-- [ ] The pause menu stands upright, "Game Paused" over Resume, Abort, Display, Audio, Keyboard,
-  Gamepad (2026-12-27; checked in the browser, to be checked by the user natively)
+- [ ] The pause menu stands upright, "Game Paused" over Resume, Video, Audio, Keyboard, Mouse,
+  Gamepad, Abort (2026-12-27; checked in the browser, to be checked by the user natively)
 - [ ] The dialogs look like the main menu (its plate, handles, buttons and lettering, from the
   player's `febmp.bin`; `dialog/skin.rs`, `skinned.rs`), and the browser's landing page too
   (`wasm/web/landing-art.js`); 2026-12-27, to be checked by the user natively
@@ -154,7 +154,7 @@ Next:
       fullscreen scales it to the display
 - [x] "Fullscreen" box in Preferences (Glide; the game hides its own): REG_DWORD
       `Fullscreen`, applies at OK and at start; Alt+Enter saves it too
-- [x] Graphics settings during a mission (2026-10-31): "Display" in the pause bar opens
+- [x] Graphics settings during a mission (2026-10-31): "Video" (first called "Display") in the pause bar opens
       Preferences without what needs a restart (Renderer) or belongs to the pause bar
       already; all of it applies at once, gamma too (the game set it only at Glide's start)
 - [x] High resolution: lines (the laser sight) grow with the resolution (Glide: quads, a
@@ -930,6 +930,30 @@ Open:
       of a crash at the next mission (seen live 2026-12-27; `wasm/test/context-lost.mjs`).
 - [x] Menu music in the browser (the US version's tracks, each mission read when it first plays;
       `wasm/test/music.mjs`), and the renderer choice Software / WebGL2 (`renderer.mjs`), 2026-12-27.
+- [x] Browser: the translator puts a switch only before loops with several ways in, not around the
+      whole function (`translate/shape.rs`): the software renderer went from ~9 to ~12 pictures a
+      second (640x480, 2026-12-27). WebGL2 runs at 60.
+- [x] The software renderer's polygons in Rust, all fifteen triangle types
+      (`platform/sw_raster.rs`), and the walker above them (`sw_walk.rs`), pixel for pixel as the
+      game's code (`wasm/test/sw-raster.mjs`), 2026-12-27. With four of the types: about 37
+      pictures a second in Precinct Assault (the game's limit is 37.5), 32 in Crime War.
+- [ ] The walker's drawers in Rust (points, lines, sprites, blocks, the other polygon fillers,
+      ~5,500 instructions), then measure again.
+- [x] The renderer is chosen in the main menu, a paused mission and the bar; the dialogs have
+      the menu's frame, round corners and crisp lettering; the pause menu reads Resume, Video,
+      Audio, Keyboard, Gamepad, Abort, 2026-12-27.
+- [x] Mouse buttons beside the keys (Keyboard screen and the bar, defaults L gun, R heavy, M
+      special); the logo in About; the plate's handles only on the main menu; the renderer changes
+      without a restart (`extend::switch_renderer`, `wasm/test/renderer.mjs`), 2026-12-27.
+- [x] Software to WebGL2 in a paused mission of a game started in software drew nothing textured
+      (the 3D texture pages were never made): the loaders are hooked (`extend::load_pages`),
+      2026-12-27. Desktop not tried.
+- [x] The pause menu has the game behind it, dimmed, without flashes (`Gl::hold_dimmed`,
+      `wasm/test/pause.mjs`, `renderer.mjs`); OK and Cancel of the Keyboard and Gamepad screens are
+      the Audio screen's size, 2026-12-27. Desktop not tried.
+- [x] The main menu's Preferences is a menu as the pause menu (Video, Audio, Keyboard, Mouse,
+      Gamepad, Back); a Mouse screen with "Use Mouse" and Mouse Turning; the bar's "Steer with",
+      2026-12-27. Desktop not tried.
 - [x] Mouse turning (desktop and browser, `platform/mouse.rs`, 2026-12-27), and Capture mouse in the
       browser (`wasm/web/mouse.js`, `wasm/test/capture.mjs`). Not tried: the desktop build.
 - [ ] Later: gamepads, comparing real play.

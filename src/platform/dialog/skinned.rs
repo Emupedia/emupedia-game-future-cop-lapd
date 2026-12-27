@@ -1,6 +1,6 @@
 //! The dialogs drawn in the main menu's style, where the player's menu art is (`skin.rs`): the
-//! metal plate with its silver handles, rounded buttons that turn gold when pointed at, dark inset
-//! fields and the menu's lettering. Controls stay where they are and do what they did.
+//! metal plate, rounded buttons that turn gold when pointed at, dark inset fields and the menu's
+//! lettering. Controls stay where they are and do what they did.
 
 use super::draw::{Canvas, inset, plain, typed_text};
 use super::extend::PAUSED_LABEL;
@@ -18,9 +18,6 @@ const RIM: u32 = 0xff1c_3a86;
 const BRIGHT_RIM: u32 = 0xff1e_6ec8;
 const MARK: u32 = 0xff22_d422;
 const SELECT: u32 = 0xff1e_4aa8;
-
-/// How far the plate reaches beside a dialog for a handle.
-const HANDLE: i32 = 56;
 
 impl Canvas {
     /// A part [x, y, w, h] of a picture stretched (nearest pixel) over `r`, where `inside`.
@@ -67,15 +64,22 @@ fn well(cv: &mut Canvas, r: [i32; 4], rim: u32) {
     cv.fill([r[2] - 1, r[1], r[2], r[3]], rim);
 }
 
-/// Whether a pixel is in the pill shape that fills `r`.
-fn pill_shape(r: [i32; 4]) -> impl Fn(i32, i32) -> bool {
-    let radius = (r[3] - r[1]) as f32 / 2.0;
+/// The dialogs' corners, round like their buttons.
+const CORNER: f32 = 10.0;
+
+/// Whether a pixel is in `r` with its corners rounded by `radius`.
+fn rounded(r: [i32; 4], radius: f32) -> impl Fn(i32, i32) -> bool {
     let (left, right) = (r[0] as f32 + radius, r[2] as f32 - radius);
-    let middle = (r[1] + r[3]) as f32 / 2.0;
+    let (top, bottom) = (r[1] as f32 + radius, r[3] as f32 - radius);
     move |x, y| {
         let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-        (px - px.max(left).min(right.max(left))).hypot(py - middle) <= radius
+        (px - px.max(left).min(right.max(left))).hypot(py - py.max(top).min(bottom.max(top))) <= radius
     }
+}
+
+/// Whether a pixel is in the pill shape that fills `r`.
+fn pill_shape(r: [i32; 4]) -> impl Fn(i32, i32) -> bool {
+    rounded(r, (r[3] - r[1]) as f32 / 2.0)
 }
 
 /// The menu's button over `r`: the picture's ends and a column of it without letters, cut to the
@@ -99,26 +103,14 @@ fn heading(cv: &mut Canvas, r: [i32; 4], s: &str) {
     words(cv, inset(r, 3), s, TEXT, 1, 11.0);
 }
 
-/// The menu's metal plate over a dialog's place, its handles beside it where there is room.
+/// The menu's metal plate over a dialog's place. (Its handles are the main menu's alone.)
 fn plate(cv: &mut Canvas, art: &Art, r: [i32; 4]) {
-    let handles = r[0] >= HANDLE && OV_W - r[2] >= HANDLE && r[3] - r[1] >= 60;
-    let p = if handles { [r[0] - HANDLE, r[1], r[2] + HANDLE, r[3]] } else { r };
     // the plate's own metal, tiled
-    for y in (p[1]..p[3]).step_by(120) {
-        for x in (p[0]..p[2]).step_by(200) {
-            let (w, h) = ((p[2] - x).min(200), (p[3] - y).min(120));
-            cv.blit(&art.plate, [120, 150, w, h], [x, y, x + w, y + h], |_, _| true);
-        }
-    }
-    if handles {
-        // the handle's ends as they are (smaller on a low dialog), its bar stretched between
-        let end = ((r[3] - r[1] - 16) / 2).min(70);
-        let (top, bottom) = (r[1] + 8, r[3] - 8);
-        for (sx, x) in [(0, p[0]), (580, p[2] - 58)] {
-            cv.blit(&art.plate, [sx, 20, 60, 70], [x, top, x + 58, top + end], |_, _| true);
-            // (a length of bar between the screws: stretched, a screw became a smear)
-            cv.blit(&art.plate, [sx, 110, 60, 90], [x, top + end, x + 58, bottom - end], |_, _| true);
-            cv.blit(&art.plate, [sx, 240, 60, 70], [x, bottom - end, x + 58, bottom], |_, _| true);
+    let inside = rounded(r, CORNER);
+    for y in (r[1]..r[3]).step_by(120) {
+        for x in (r[0]..r[2]).step_by(200) {
+            let (w, h) = ((r[2] - x).min(200), (r[3] - y).min(120));
+            cv.blit(&art.plate, [120, 150, w, h], [x, y, x + w, y + h], &inside);
         }
     }
 }
@@ -132,7 +124,8 @@ fn control(cv: &mut Canvas, d: &Dialog, art: &Art, k: usize) {
     let hot = d.hot == Some(k) && c.interactive();
     let lit = hot || d.pad == Some(k);
     let fg = if c.enabled { TEXT } else { DIM };
-    let text = plain(&c.text).to_uppercase();
+    let beside = super::extend::drawn_text(d.template, c.id, &c.text);
+    let text = plain(beside.as_deref().unwrap_or(&c.text)).to_uppercase();
     match &c.kind {
         Kind::Push { .. } => {
             pill(cv, art, r, lit);
@@ -244,6 +237,22 @@ fn rows(cv: &mut Canvas, r: [i32; 4], items: &[(String, u32)], sel: i32, top: i3
     }
 }
 
+/// The frame of the menu's pictures of its weapons around `r`, outside it, so that one dialog
+/// shows where it ends and the next begins: a dark gap, a bright line, two darker ones.
+fn framed(cv: &mut Canvas, r: [i32; 4]) {
+    const LINES: [u32; 4] = [0xff0b_172b, 0xff34_618d, 0xff17_4773, 0xff1b_3650];
+    // the dialog's shape and, about it, one a pixel larger for each line
+    let shapes: [_; LINES.len() + 1] = std::array::from_fn(|k| rounded(inset(r, -(k as i32)), CORNER + k as f32));
+    let [x0, y0, x1, y1] = inset(r, -(LINES.len() as i32));
+    for y in y0..y1 {
+        for x in x0..x1 {
+            if let Some(k) = shapes.iter().position(|shape| shape(x, y)).filter(|&k| k > 0) {
+                cv.put(x, y, LINES[k - 1]);
+            }
+        }
+    }
+}
+
 /// Whether the main menu is behind the dialogs: its own plate and handles would show around theirs.
 pub(super) fn over_menu() -> bool {
     let m = crate::platform::mem();
@@ -259,6 +268,7 @@ pub(super) fn shade(cv: &mut Canvas) {
 pub(super) fn dialog(cv: &mut Canvas, d: &Dialog, art: &Art) {
     let r = d.rect;
     plate(cv, art, r);
+    framed(cv, r);
     let title = plain(&d.title).to_uppercase();
     if d.caption {
         heading(cv, [r[0] + 4, r[1] + 2, r[2] - 4, r[1] + 15], &title);
@@ -281,5 +291,31 @@ pub(super) fn dialog(cv: &mut Canvas, d: &Dialog, art: &Art) {
             cv.frame(list, BRIGHT_RIM);
             rows(cv, inset(list, 1), items, *sel, *top, TEXT, !edit);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::platform::dialog::template::Template;
+
+    #[test]
+    fn a_dialog_has_the_menus_frame_around_it() {
+        let t = Template { style: 0, title: String::new(), rect: [0, 0, 100, 100], font: None, items: Vec::new() };
+        let d = Dialog::new(0x00da_0100, 0, 0, &t);
+        let none = || Image { w: 1, h: 1, px: vec![0] };
+        let metal = 0xff11_2233;
+        let art = Art { plate: Image { w: 640, h: 324, px: vec![metal; 640 * 324] }, button: none(), hot: none(), arrow: none(), arrow_hot: none() };
+        let mut cv = Canvas { px: vec![0; (OV_W * crate::platform::dialog::OV_H) as usize], clip: [0, 0, OV_W, crate::platform::dialog::OV_H] };
+        dialog(&mut cv, &d, &art);
+        let (x, y) = ((d.rect[0] + d.rect[2]) / 2, d.rect[1]);
+        // from the dialog outwards: a dark gap, a bright line, two darker ones
+        let above = [1, 2, 3, 4].map(|k| cv.px[((y - k) * OV_W + x) as usize]);
+        assert_eq!(above, [0xff0b_172b, 0xff34_618d, 0xff17_4773, 0xff1b_3650]);
+        // round corners: nothing where a square frame's would be, no metal in the dialog's own
+        let pixel = |x: i32, y: i32| cv.px[(y * OV_W + x) as usize];
+        assert_eq!(pixel(d.rect[0] - 1, d.rect[1] - 1), 0);
+        assert_ne!(pixel(d.rect[0], d.rect[1]), metal);
+        assert_eq!(pixel(x, y + 20), metal);
     }
 }
