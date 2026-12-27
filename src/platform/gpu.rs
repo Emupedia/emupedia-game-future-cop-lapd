@@ -6,7 +6,8 @@
 //! Measured on an Adreno 740 (Galaxy S23 Ultra, 1544x720, standing at M2C's start, V-Sync
 //! off): no depth buffer 1.4 ms a picture, depth buffer 2.3 ms; each effect on top of it 3.6
 //! (lights) ... 7.6 ms (screen-space shadows), all together 12.4 ms. High gets the desktop's
-//! defaults (depth buffer, MSAA 4x, anisotropic 16x, the effects off); Mid and Low, without
+//! defaults (depth buffer, anisotropic 16x, the effects off; MSAA is off everywhere); Mid and
+//! Low, without
 //! a device to measure, less.
 
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -35,15 +36,6 @@ pub fn set_renderer(name: &str) {
         let t = classify(name);
         TIER.store(t as u8, Ordering::Relaxed);
         super::log!("gpu: {t:?} class");
-    }
-}
-
-/// MSAA samples by default.
-pub fn msaa() -> u32 {
-    match tier() {
-        Tier::High => 4,
-        Tier::Mid => 2,
-        Tier::Low => 0,
     }
 }
 

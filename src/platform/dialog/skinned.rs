@@ -121,10 +121,6 @@ fn plate(cv: &mut Canvas, art: &Art, r: [i32; 4]) {
             cv.blit(&art.plate, [sx, 240, 60, 70], [x, bottom - end, x + 58, bottom], |_, _| true);
         }
     }
-    cv.fill([p[0], p[1], p[2], p[1] + 2], 0xff2b_4a9a);
-    cv.fill([p[0], p[1], p[0] + 2, p[3]], 0xff2b_4a9a);
-    cv.fill([p[0], p[3] - 2, p[2], p[3]], SHADE);
-    cv.fill([p[2] - 2, p[1], p[2], p[3]], SHADE);
 }
 
 fn control(cv: &mut Canvas, d: &Dialog, art: &Art, k: usize) {

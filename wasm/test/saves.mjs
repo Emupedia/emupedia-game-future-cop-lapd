@@ -23,7 +23,6 @@ const visit = async () => {
 	await p.open(url);
 	await begin(p);
 	await skipMovies(p);
-	await p.sleep(12_000);
 	return p;
 };
 /** The contents of the file `name` as the page keeps it, or nothing. */
@@ -40,11 +39,11 @@ const openPreferences = async (p) => {
 };
 /** The Audio screen, `change` done in it, "Ok". */
 const audio = async (p, change) => {
-	await p.click(209, 196); // "Audio"
+	await p.click(209, 225); // "Audio"
 	await p.sleep(1000);
 	await change();
 	await p.sleep(500);
-	await p.click(159, 379); // "Ok"
+	await p.click(159, 428); // "Ok"
 	await p.sleep(1000);
 };
 
@@ -54,7 +53,7 @@ try {
 	// game itself writes only as it ends, which a page never does)
 	await openPreferences(first);
 	await chooseFps(first, 4);
-	await audio(first, () => first.click(491, 148)); // the right end of the effects' volume
+	await audio(first, () => first.click(491, 101)); // the right end of the effects' volume
 	const louder = await volume(first);
 	assert(louder, 'the volume is kept as the Audio screen closes');
 	await first.click(160, 440); // "Ok"

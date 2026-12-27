@@ -1,10 +1,10 @@
 //! The running game's settings for the browser's bar (`wasm/web/shell-config.js`): the volumes,
-//! the frame rate and the key bindings. The page reads a snapshot the game's thread takes at its
+//! the frame rate, the mouse turning and the key bindings. The page reads a snapshot the game's thread takes at its
 //! message pumps and queues changes, which that thread applies there with the game's own
 //! functions (game code cannot run from a page event: it could not pause). A change waits while
 //! the game's own dialog for it is open, so that the dialog's "Ok" does not undo it.
 
-use super::{advapi32, dialog, fps, game_dir, gamepad, guest_call, mem};
+use super::{advapi32, dialog, fps, game_dir, gamepad, guest_call, mem, mouse};
 use crate::rt::Cpu;
 use crate::ver::Us;
 use std::sync::{Mutex, MutexGuard};
@@ -32,6 +32,8 @@ pub enum Change {
     Volume { which: u8, value: u8 },
     /// None: the screen's.
     FrameRate(Option<u32>),
+    /// Percent, 0 off (`mouse.rs`).
+    MouseTurn(u32),
     /// The action's keyboard key (a virtual key, 0: none).
     Bind { player: u8, action: u8, key: u8 },
     ResetKeys,
@@ -43,6 +45,8 @@ pub struct State {
     pub volumes: [u8; 3],
     /// None: the screen's
     pub frame_rate: Option<u32>,
+    /// percent, 0 off
+    pub mouse_turn: u32,
     /// by player and action: the virtual key; 0 none, or a joystick's
     pub keys: [[u8; ACTIONS]; 2],
 }
@@ -72,6 +76,7 @@ pub fn overlay(mut state: State, pending: &[Change]) -> State {
         match *change {
             Change::Volume { which, value } if which < 3 => state.volumes[which as usize] = value,
             Change::FrameRate(rate) => state.frame_rate = rate,
+            Change::MouseTurn(percent) => state.mouse_turn = percent,
             Change::Bind { player, action, key } if player < 2 && (action as usize) < ACTIONS => bind(&mut state.keys, player as usize, action as usize, key),
             _ => {}
         }
@@ -83,7 +88,7 @@ pub fn overlay(mut state: State, pending: &[Change]) -> State {
 pub fn due(change: &Change, dialog_open: impl Fn(u32) -> bool) -> bool {
     !dialog_open(match change {
         Change::Volume { .. } => AUDIO,
-        Change::FrameRate(_) => PREFERENCES,
+        Change::FrameRate(_) | Change::MouseTurn(_) => PREFERENCES,
         Change::Bind { .. } | Change::ResetKeys => CONTROLLER,
     })
 }
@@ -129,7 +134,7 @@ fn take_snapshot() {
         _ => bound_keys(),
     };
     let frame_rate = fps::stored().filter(|&f| f != fps::UNLIMITED);
-    *snapshot = Some(State { volumes: volumes(), frame_rate, keys });
+    *snapshot = Some(State { volumes: volumes(), frame_rate, mouse_turn: mouse::percent(), keys });
 }
 
 fn perform(c: &mut Cpu, change: Change) {
@@ -144,6 +149,10 @@ fn perform(c: &mut Cpu, change: Change) {
         }
         Change::FrameRate(Some(rate)) if fps::CHOICES.contains(&rate) => fps::set_chosen(rate),
         Change::FrameRate(None) => fps::unset(),
+        Change::MouseTurn(percent) => {
+            mouse::set_percent(percent.min(mouse::CHOICES[mouse::CHOICES.len() - 1]));
+            advapi32::save();
+        }
         Change::Bind { player, action, key } if player < 2 && (action as usize) < ACTIONS => {
             let before = bound_keys();
             let mut keys = before;
@@ -176,7 +185,7 @@ pub fn state() -> Option<String> {
     let s = overlay(now, &lock(&PENDING));
     let list = |v: &[u8]| v.iter().map(u8::to_string).collect::<Vec<_>>().join(",");
     let rate = s.frame_rate.map_or("null".into(), |f| f.to_string());
-    Some(format!("{{\"volumes\":[{}],\"frameRate\":{rate},\"keys\":[[{}],[{}]]}}", list(&s.volumes), list(&s.keys[0]), list(&s.keys[1])))
+    Some(format!("{{\"volumes\":[{}],\"frameRate\":{rate},\"mouseTurn\":{},\"keys\":[[{}],[{}]]}}", list(&s.volumes), s.mouse_turn, list(&s.keys[0]), list(&s.keys[1])))
 }
 
 #[cfg(test)]
@@ -193,10 +202,11 @@ mod tests {
 
     #[test]
     fn the_state_shows_what_is_waiting() {
-        let now = State { volumes: [10, 20, 30], frame_rate: Some(60), keys: [[0; 15]; 2] };
-        let shown = overlay(now, &[Change::Volume { which: 1, value: 99 }, Change::FrameRate(None)]);
+        let now = State { volumes: [10, 20, 30], frame_rate: Some(60), mouse_turn: 100, keys: [[0; 15]; 2] };
+        let shown = overlay(now, &[Change::Volume { which: 1, value: 99 }, Change::FrameRate(None), Change::MouseTurn(0)]);
         assert_eq!(shown.volumes, [10, 99, 30]);
         assert_eq!(shown.frame_rate, None);
+        assert_eq!(shown.mouse_turn, 0);
     }
 
     #[test]
@@ -206,5 +216,6 @@ mod tests {
         assert!(!due(&Change::ResetKeys, |t| t == 113));
         assert!(!due(&Change::Volume { which: 0, value: 1 }, |t| t == 152));
         assert!(!due(&Change::FrameRate(None), |t| t == 101));
+        assert!(!due(&Change::MouseTurn(50), |t| t == 101));
     }
 }

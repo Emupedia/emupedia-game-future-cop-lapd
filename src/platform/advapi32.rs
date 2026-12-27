@@ -76,10 +76,6 @@ impl Registry {
                 }
             }
         }
-        // (a page draws with the 3D renderer only: not a software one saved, as in a native folder)
-        if cfg!(target_arch = "wasm32") {
-            self.key_mut(FCOP_KEY).insert("Group".into(), (REG_SZ, b"3Dfx\0".to_vec()));
-        }
     }
 
     fn save(&self) {

@@ -14,7 +14,7 @@ use std::thread::ThreadId;
 use std::time::Duration;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
-use winit::event::{ElementState, MouseButton, WindowEvent};
+use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::platform::pump_events::EventLoopExtPumpEvents;
@@ -795,6 +795,16 @@ impl ApplicationHandler for App {
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         self.create(el);
+    }
+
+    /// The mouse's own movement (not the cursor's place, which the window's edge stops): while
+    /// the game holds the mouse it turns the robot (`mouse.rs`).
+    fn device_event(&mut self, _el: &ActiveEventLoop, _device: DeviceId, e: DeviceEvent) {
+        if let DeviceEvent::MouseMotion { delta: (x, _) } = e {
+            if self.cursor_caught {
+                super::mouse::moved(x as f32);
+            }
+        }
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, wid: WindowId, e: WindowEvent) {

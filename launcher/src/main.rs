@@ -84,7 +84,7 @@ impl Game {
         Ok(Game {
             size: get("rendersize", 0),
             rate: get("framerate", 0),
-            msaa: get("msaa", 4),
+            msaa: get("msaa", 0),
             filter: get("texturefilter", 16),
             vsync: on("vsync", 1),
             show_fps: match get("showfps", 0) {

@@ -118,6 +118,16 @@ pub fn player_position() -> Vec<i32> {
     (0..3).map(|k| m.rd32(actor + 0x50 + 4 * k) as i32).collect()
 }
 
+/// Which way the first player's robot faces (4096 a turn), -1 outside a mission.
+#[wasm_bindgen]
+pub fn player_heading() -> i32 {
+    let m = platform::mem();
+    match m.rd32(Us(0x511fd0).at()) {
+        0 => -1,
+        actor => i32::from(m.rd16(actor + 0xb0) & 0xfff),
+    }
+}
+
 #[wasm_bindgen]
 pub fn dialog_open() -> bool {
     platform::dialog::any_open()

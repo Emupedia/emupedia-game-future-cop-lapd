@@ -65,6 +65,12 @@ pub fn shell_frame_rate(rate: Option<u32>) {
     shell::push(Change::FrameRate(rate));
 }
 
+/// How far the mouse turns the robot, percent; 0 off.
+#[wasm_bindgen]
+pub fn shell_mouse_turn(percent: u32) {
+    shell::push(Change::MouseTurn(percent));
+}
+
 /// The keyboard key of player 1 (0) or 2's action, 0 for none.
 #[wasm_bindgen]
 pub fn shell_bind(player: u8, action: u8, key: u8) {
@@ -120,6 +126,11 @@ pub fn mix_audio(frames: u32) -> Vec<f32> {
 #[wasm_bindgen]
 pub fn input_move(x: i32, y: i32) {
     window::input_move(x, y);
+}
+
+#[wasm_bindgen]
+pub fn input_motion(counts: f32) {
+    window::input_motion(counts);
 }
 
 #[wasm_bindgen]

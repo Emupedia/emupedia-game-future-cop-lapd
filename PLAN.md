@@ -928,7 +928,11 @@ Open:
       the data has to be published there too.
 - [x] A lost WebGL context (sleep, a driver reset) stops the game with a message and Restart, instead
       of a crash at the next mission (seen live 2026-12-27; `wasm/test/context-lost.mjs`).
-- [ ] Later: menu music, gamepads, comparing real play.
+- [x] Menu music in the browser (the US version's tracks, each mission read when it first plays;
+      `wasm/test/music.mjs`), and the renderer choice Software / WebGL2 (`renderer.mjs`), 2026-12-27.
+- [x] Mouse turning (desktop and browser, `platform/mouse.rs`, 2026-12-27), and Capture mouse in the
+      browser (`wasm/web/mouse.js`, `wasm/test/capture.mjs`). Not tried: the desktop build.
+- [ ] Later: gamepads, comparing real play.
 - Known: an x87 add or multiply of two NaNs may keep the other NaN's payload than the machine code.
 - Minor: the 50,000-locals check does not count the parameter; `translate`'s refusal prints the expected
   SHA-256 as if it were the file's and a failed run leaves older output; `heap_top` sits under `alloc`'s

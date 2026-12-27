@@ -178,6 +178,8 @@ opens them too, and changes show right away.
 
   In the Keyboard dialog, select an action and press the mouse button you want. For the left
   button, click the selected action a second time.
+- The mouse turns you in a mission: move it to the side. **Mouse Turning** in Preferences sets how
+  far, or turns it off. (Not in network games.)
 
 **More**
 - [Modern graphics effects](#modern-graphics-effects): shadows, lighting and more

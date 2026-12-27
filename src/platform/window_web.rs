@@ -120,6 +120,7 @@ fn draw(w: &mut Window) {
 /// Wait for the browser to show what was drawn (a hidden page shows nothing: not for long), give
 /// the page its turn now and then, and wait up to `wait` as the desktop's event loop does.
 pub fn pump(wait: Duration) {
+    super::menumusic::poll();
     {
         let mut awaiting = AWAITING.lock().unwrap_or_else(|e| e.into_inner());
         if *awaiting {
@@ -309,6 +310,11 @@ pub fn input_move(x: i32, y: i32) {
     let x = ((x as f64 - ox) / s).clamp(0.0, fw as f64 - 1.0);
     let y = ((y as f64 - oy) / s).clamp(0.0, fh as f64 - 1.0);
     push(Input::Move(x as i32, y as i32));
+}
+
+/// The captured mouse went `counts` to the right while the game hides the pointer (`mouse.rs`).
+pub fn input_motion(counts: f32) {
+    super::mouse::moved(counts);
 }
 
 /// 0 left, 1 right, 2 middle, 3 back, 4 forward.

@@ -11,7 +11,9 @@ repository). Wanted: the game playable natively, a quit option and preferences m
 later remastered assets, Windows/Linux/Android.
 
 Only code is ever shared; players supply their own game files. **Never commit anything
-derived from the EXE** (translated code, extracted data). `game_files/` is git-ignored.
+derived from the EXE** (translated code, extracted data). (Kept besides, by the user's choice:
+the landing page's small pieces of the menu art, `wasm/web/landing-art.css`, cut from `febmp.bin`
+by `wasm/tools/landing-art.mjs`.) `game_files/` is git-ignored.
 `data/functions.json` (function boundaries from a Ghidra export) is fine to keep.
 
 ## The user
@@ -219,7 +221,7 @@ derived from the EXE** (translated code, extracted data). `game_files/` is git-i
   `TextureFilter` 0 original, 1 trilinear, 2...16 anisotropic (default 16; "Textures" in
   Preferences, below Frame Rate; OK/Cancel moved down a row); `FCOP_FILTER=<n>` overrides.
   MSAA: drawn into a multisampled renderbuffer (`Glide::ms`, REG_DWORD `Msaa` 0/2/4/8,
-  default 4, "Anti-alias" in Preferences below Textures; `FCOP_MSAA=<n>`), resolved into the
+  default off, "Anti-alias" in Preferences below Textures; `FCOP_MSAA=<n>`), resolved into the
   shown texture at grBufferSwap.
   Replacement textures (`hd.rs`): each download (whole page or band of rows) hashed (FNV-1a of
   format, size, texels); `game_files/Textures/**/<...><16 hex>.png` replaces it (RGBA, alpha =
@@ -296,6 +298,16 @@ derived from the EXE** (translated code, extracted data). `game_files/` is git-i
   the `unlock` cheat and the menu's weapon arrows (162,369 / 162,418 / 162,467)). Transform on PC: Action + Change Target held (X + S here).
   Community reference with emulator traces: `FutureCop-PS1-Rumble-Reference/` (not ours to
   commit).
+- `mouse.rs`: turning with the mouse. While a mission holds the mouse (desktop: `cursor_caught`,
+  winit `DeviceEvent::MouseMotion`; browser: pointer lock, `wasm/web/mouse.js` -> `input_motion`),
+  its movement to the side is added to player 1's heading (actor +0xb0) after robot_physics, as
+  far as it moved (100%: 4096 counts a turn, at most a quarter a frame; movement older than 250 ms,
+  a pause or loading, turns nothing; not in network games nor with the map up). REG_DWORD
+  `MouseTurning`, percent, default 100: "Mouse Turning" in Preferences (below Audio; from the pause
+  bar the column's fifth row) and the bar's Mouse controls. In the browser Capture mouse is the
+  shell's button (`options.capture`); the page keeps a pointer of its own for the menus while
+  captured, a click on a mission captures (unless "Capture mouse on click" is off) and a menu that
+  opens gives a mission's capture back (`wasm/test/capture.mjs`).
 - `transform.rs`: a Transform binding (issue #67). The game transforms while Action and Change
   Target are held (robot_physics 0x442120 at 0x4421a3: robot bits 0x2000000 / 0x800000, made by
   0x4464e0 from read_controls' 0x400000 / 0x800000). The binding tables (0x511c20 / 0x511ca0)
@@ -781,7 +793,9 @@ derived from the EXE** (translated code, extracted data). `game_files/` is git-i
   dialogs look like the main menu (`skin.rs` reads it from the player's `febmp.bin` at run time:
   a count and then 16-bit BMPs, plate 64, button 81/82, arrows 124/125; lettering Orbitron via
   `ab_glyph`; `skinned.rs` draws: plate, handles beside it where there is room, pill buttons gold
-  when pointed at or chosen by pad, dark fields). `extend.rs` is where our own
+  when pointed at or chosen by pad, dark fields). The game's "3DFX Options" group is titled
+  "Video Preferences"; the browser offers the renderer too (Software, or WebGL2 = `Group` 3Dfx,
+  taken at the next load). `extend.rs` is where our own
   settings go: change a template before it is built (`adjust`), fill our controls after the
   game's WM_INITDIALOG (`init`), handle them (`command`, which may name a dialog to open
   on top: the modal loop runs it), save them on OK (`ok`); our
@@ -860,7 +874,9 @@ derived from the EXE** (translated code, extracted data). `game_files/` is git-i
   resets them to D-pad turning / left-stick jinking, the PS1 one clears them). The Gamepad
   dialog has 43 units of rows on top (pad per player, button pictures `controller_glyphs.rs`
   from `data/controller_glyphs/`). `menumusic.rs`: a random playlist of the PC missions' music
-  (`MSIC`) plus the PS1 track, chosen in the Audio dialog. `autosave.rs`: menu progress after
+  (`MSIC`) plus the PS1 track, chosen in the Audio dialog (in the browser a fixed list of the US
+  version's, `PAGE_TRACKS`, each mission read when it first plays; an ignored test compares it
+  with the data's: `FCOP_DATA=... cargo test --lib menumusic:: -- --include-ignored`). `autosave.rs`: menu progress after
   each mission and at exit in `autosave.cfg`, loaded at start. `dshow.rs`: REG_DWORD
   `SkipIntro` (Preferences), the credits no longer at quit (Help in the menu offers them).
   `alternative_menu.rs` (`FCOP_ALT_MENU=1`) and `progress_stats.rs` (`progress_stats.json`):
@@ -901,7 +917,7 @@ derived from the EXE** (translated code, extracted data). `game_files/` is git-i
   8 / z in 24 bits, mask in A): with MSAA Adreno broke on any attachment of more than 4 bytes
   a sample beside the picture (black 3D picture, GPU fault with AO). Defaults by GPU there
   (`platform/gpu.rs`: GL_RENDERER gives Low / Mid / High; `Setting::by_gpu`, `gpu::msaa` /
-  `gpu::filter`; desktops count as High): DepthBuffer from Mid up, MSAA 4/2/0, filtering
+  `gpu::filter`; desktops count as High): DepthBuffer from Mid up, MSAA off, filtering
   16/4/1. What a driver refuses is left out, logged once (`Glide::refused`): effects
   whose shaders fail (`gl::optional`: `compile` then logs instead of panicking), the HDR or
   multisampled target, the depth attachment. Taps: `adb shell input tap x y` (screen 1544x720, START

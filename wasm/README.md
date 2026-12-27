@@ -13,13 +13,19 @@
 The port is being built in steps; the design and the plans are in `docs/superpowers/`. So far the game
 runs in the browser: its movies (Space skips one), the menu with mouse and keyboard, missions, and sound,
 with the data files fetched as the game reads them. The page waits for a click or a key before it starts,
-as browsers let no sound out before one. Not yet: menu music and gamepads.
+as browsers let no sound out before one. The menu has its music (each track's mission file fetched when it
+first plays). Preferences choose the renderer too: Software or WebGL2 (the game's 3D renderer), taken at the
+next load. A click on a mission captures the mouse (as the bar's Capture mouse does anywhere; Esc frees it):
+moving it turns you (Preferences and the bar's Mouse controls say how far), and the menus keep a pointer of
+the page's while it is captured (`web/mouse.js`, checked by `test/capture.mjs`). Not yet: gamepads.
 
 Around the game is the [Emupedia Shell](https://github.com/Emupedia/emupedia-shell)'s game bar and settings
 panel, as in the other ports: volume, fullscreen, aspect ratio, screen effects, the game's own volumes and
 frame rate, redefining the keys, How to play, and Saved Data (export, import and forget). The bar's volumes,
 frame rate and keys are the game's own settings, one value with its Preferences. In the browser Preferences
-leave out what a page cannot do (fullscreen, V-Sync, a resolution, another renderer): the bar has these.
+leave out what a page cannot do (fullscreen, V-Sync, a resolution of its own): the bar has these.
+
+Quit in the menu goes back to the page before the game (it is loaded anew).
 
 Saved games, settings and key bindings are there on your next visit: the browser keeps what the game writes,
 for the page's address (clearing the site's data removes it). A kept file is used instead of the server's of
@@ -88,7 +94,9 @@ cargo test --release --features translate --test depth -- --ignored
 node --no-wasm-tier-up wasm/tools/depth.mjs <target dir>/tmp/depth   # how deep V8 lets the calls nest
 ```
 
-The built site, with the exports the checks use:
+The built site, with the exports the checks use (`node wasm/test/run.mjs [name ...]` runs the browser checks
+one after another, never two at once, and stops at the first failure (`FCOP_KEEP_GOING=1` goes on), and
+`node wasm/test/runner.mjs` checks it with made-up checks):
 
 ```sh
 node wasm/build.mjs --test                            # (FCOP_EXE as above)

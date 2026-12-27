@@ -35,7 +35,6 @@ try {
 	await page.open(url);
 	await begin(page);
 	await skipMovies(page);
-	await page.sleep(12_000);
 	await page.click(506, 47); // "map": Precinct Assault, which starts without a briefing
 	await page.sleep(1000);
 	await page.click(484, 303); // START
@@ -87,6 +86,8 @@ try {
 	await shot('menu');
 	const heading = await has(166, PAUSED);
 	const handles = await count([196, 150, 236, 330], SILVER);
+	// (no bright edge along the plate's top and left)
+	const bevel = await count([0, 0, 640, 480], '(r, g, b) => Math.abs(r - 43) < 3 && Math.abs(g - 74) < 3 && Math.abs(b - 154) < 3');
 	const resume = [250, BUTTON.resume - 8, 390, BUTTON.resume + 8];
 	const plain = await count(resume, GOLD);
 	await page.mouseToFrame(X, BUTTON.resume);
@@ -108,6 +109,7 @@ try {
 	await shot('aborted');
 	assert(!(await has(101, SHOW_FPS)) && !(await has(113, 1027)), 'no screen of the pause menu after Abort');
 	assert(heading, 'the menu says that the game is paused');
+	assert(bevel < 100, `no border along the plate (${bevel} pixels of its old colour)`);
 	assert(handles > 300, `the main menu's silver handle beside the menu (${handles} silver pixels)`);
 	assert(plain < 50 && gold > 100, `the button under the mouse is gold (${plain} gold pixels before, ${gold} under it)`);
 	assert.deepEqual(page.errors, [], 'no errors');

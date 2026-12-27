@@ -1296,6 +1296,8 @@ const NET: Us = Us(0x511fa0);
 const ROBOT_DATA: u32 = 0xac;
 const CONTROLS_BITS: u32 = 0x30;
 const HEADING: u32 = 0xb0;
+/// Robot data: the player's map is up.
+const MAP_OPEN: u32 = 0x310;
 const MOVE_BITS: u32 = 0xf030_0000;
 const TURN_BITS: u32 = 0x3000_0000;
 
@@ -1452,11 +1454,28 @@ pub fn robot_physics(c: &mut Cpu) {
     // the transform's vibration (`rumble.rs`)
     super::rumble::transform(actor, direction);
 
-    let Some(amount) = analog.and_then(|a| a.turn) else { return };
-    debug_assert!(controls & TURN_BITS != 0);
-    let after = m.rd16(actor + HEADING) as i32 & 0xfff;
-    let delta = (after - before + 0x800).rem_euclid(0x1000) - 0x800;
-    let heading = before + (delta as f32 * amount).round() as i32;
+    if let Some(amount) = analog.and_then(|a| a.turn) {
+        debug_assert!(controls & TURN_BITS != 0);
+        let after = m.rd16(actor + HEADING) as i32 & 0xfff;
+        let delta = (after - before + 0x800).rem_euclid(0x1000) - 0x800;
+        let heading = before + (delta as f32 * amount).round() as i32;
+        m.wr16(actor + HEADING, heading.rem_euclid(0x1000) as u16);
+    }
+    mouse_turn(actor, data);
+}
+
+/// The mouse turns player 1's robot too (`mouse.rs`), after the keys and the stick.
+fn mouse_turn(actor: u32, data: u32) {
+    let m = mem();
+    if m.rd32(PLAYERS.at()) != actor {
+        return;
+    }
+    let turn = super::mouse::take();
+    // (not in a network game, whose computers exchange only the keys, nor with the map up)
+    if turn == 0 || m.rd32(NET.at()) as i32 >= 0 || m.rd8(data + MAP_OPEN) != 0 {
+        return;
+    }
+    let heading = m.rd16(actor + HEADING) as i32 + turn;
     m.wr16(actor + HEADING, heading.rem_euclid(0x1000) as u16);
 }
 

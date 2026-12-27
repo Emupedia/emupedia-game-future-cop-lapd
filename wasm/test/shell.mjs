@@ -25,7 +25,6 @@ const visit = async (options) => {
 	await p.open(url);
 	await begin(p);
 	await skipMovies(p);
-	await p.sleep(12_000);
 	return p;
 };
 /** A control of the shell's settings given a value, as a choice in the panel does. */
@@ -115,7 +114,6 @@ try {
 	assert.equal(await kept(q, 'save.cfg'), '', 'forgotten');
 	await begin(q);
 	await skipMovies(q);
-	await q.sleep(12_000);
 	await q.evaluate(`(() => {
 		const input = document.getElementById('pick-import');
 		const files = new DataTransfer();
@@ -137,12 +135,14 @@ try {
 	const r = await visit();
 	await r.click(158, 244);
 	await r.until('fcop.dialog()', 10_000);
-	for (const id of [0x7e01, 0x7e03, 0x7e04, 0x7e20]) assert(!(await r.evaluate(`fcop.has(101, ${id})`)), `control ${id.toString(16)} is hidden`);
+	for (const id of [0x7e03, 0x7e04, 0x7e20]) assert(!(await r.evaluate(`fcop.has(101, ${id})`)), `control ${id.toString(16)} is hidden`);
 	assert(await r.evaluate('fcop.has(101, 0x7e21)'), 'Show FPS stays');
+	assert(await r.evaluate('fcop.has(101, 0x7e01)'), 'the renderer can be chosen');
 	await r.click(160, 440); // "Ok"
 	await r.until('!fcop.dialog()', 10_000);
 	assert(!(await kept(r, 'registry.txt')).includes('FrameRate'), 'the rate still follows the screen');
-	// a registry as a native game folder could bring: the software renderer and 320x200
+	// a registry as a native game folder could bring: the software renderer (which the page
+	// takes) and 320x200 (which it does not: the page's Scale sizes the picture)
 	const edited = await r.evaluate(`(() => {
 		const k = Object.keys(localStorage).find((k) => k.endsWith('/registry.txt'));
 		const text = atob(localStorage.getItem(k)).replace(/^Group = .*$/m, 'Group = sz:Software\\nRenderSize = dword:014000c8');
@@ -152,8 +152,15 @@ try {
 	assert.match(edited, /Group = sz:Software/);
 	const s = await visit();
 	await s.click(484, 303); // START
-	await s.until('fcop.depth()', 60_000); // the 3D renderer
+	await s.until('fcop.player().length === 3', 90_000); // in the mission
+	assert.equal(await s.evaluate('fcop.depth()'), false, 'the software renderer');
 	assert.deepEqual(await s.evaluate('Array.from(fcop.render())'), await s.evaluate(`[document.getElementById('game').width, document.getElementById('game').height]`), 'drawn at the window size');
+	// back to the page's 3D renderer for what follows
+	await s.evaluate(`(() => {
+		const k = Object.keys(localStorage).find((k) => k.endsWith('/registry.txt'));
+		localStorage.setItem(k, btoa(atob(localStorage.getItem(k)).replace(/^Group = .*$/m, 'Group = sz:3Dfx')));
+	})()`);
+	await s.open('about:blank');
 
 	// the running game's settings, as the page reads and changes them
 	const u = await visit();
@@ -176,10 +183,10 @@ try {
 	// the game's own Audio screen moves the bar's slider
 	await w.click(158, 244);
 	await w.until('fcop.dialog()', 10_000);
-	await w.click(209, 196); // "Audio"
+	await w.click(209, 225); // "Audio"
 	await w.sleep(1000);
-	await w.click(265, 194); // the left end of Music Volume
-	await w.click(159, 379); // "Ok"
+	await w.click(265, 147); // the left end of Music Volume
+	await w.click(159, 428); // "Ok"
 	await w.until(`Number(document.getElementById('vol-music').value) < 10`, 5_000);
 	// Preferences' frame rate shows in the bar
 	await w.click(418, 311); // "Frame Rate"

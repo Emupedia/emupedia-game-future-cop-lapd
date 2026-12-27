@@ -52,7 +52,10 @@ const CAMERA_LABEL: u32 = 1063;
 const TRANSFORM_Y: i32 = 224;
 /// Track checkbox IDs fit within the dialog's reserved range for our controls.
 const MENU_MUSIC_FIRST: u32 = FIRST_OURS + 48;
-const MENU_MUSIC_LIMIT: usize = (PAUSED_LABEL - MENU_MUSIC_FIRST) as usize;
+const MENU_MUSIC_LIMIT: usize = (MOUSE_TURN_LABEL - MENU_MUSIC_FIRST) as usize;
+/// How far the mouse turns the robot (`mouse.rs`).
+const MOUSE_TURN_LABEL: u32 = FIRST_OURS + 0xfb;
+const MOUSE_TURN: u32 = FIRST_OURS + 0xfc;
 /// Its gamma slider (shown with Glide); the game reads it only when Glide starts.
 const GAMMA: u32 = 1118;
 /// The game's gamma: slider position * [GAMMA_SCALE] - [GAMMA_BASE] (doubles, as 0x43a540).
@@ -243,8 +246,9 @@ pub enum After {
 const VISIBLE: u32 = 0x1000_0000;
 const TABSTOP: u32 = 0x0001_0000;
 
-/// The renderers a player can choose (the registry's `Group` value of the game's key).
-const RENDERERS: &[&str] = &["Software", "3Dfx"];
+/// The renderers a player can choose: the registry's `Group` value of the game's key, and the
+/// name shown (in a browser the game's 3D renderer draws with WebGL2).
+const RENDERERS: &[(&str, &str)] = &[("Software", "Software"), ("3Dfx", if cfg!(target_arch = "wasm32") { "WebGL2" } else { "3Dfx" })];
 
 /// One of our own dialogs, built here instead of from the EXE's resources.
 pub fn template(id: u32) -> Template {
@@ -424,13 +428,14 @@ pub fn adjust(template: u32, t: &mut Template) {
             }
         }
         if !paused {
-            // Keyboard (Controller Configuration) and Gamepad share its row
-            if let Some(i) = t.items.iter_mut().find(|i| i.id == CONTROLLER_BUTTON) {
-                let r = i.rect;
-                let w = (r[2] - 3) / 2;
-                i.rect = [r[0], r[1], w, r[3]];
-                let item = Item { class: Class::Button, id: GAMEPAD, text: "Gamepad".into(), style: i.style, ex_style: 0, rect: [r[0] + r[2] - w, r[1], w, r[3]] };
-                t.items.push(item);
+            // Keyboard (Controller Configuration), Gamepad and Audio one above the other, each
+            // the column's width: side by side the first two barely held their names
+            let place = |id: u32| t.items.iter().find(|i| i.id == id).map(|i| (i.style, i.rect));
+            if let (Some((style, keys)), Some((_, audio))) = (place(CONTROLLER_BUTTON), place(AUDIO_BUTTON)) {
+                if let Some(i) = t.items.iter_mut().find(|i| i.id == AUDIO_BUTTON) {
+                    i.rect[1] += audio[1] - keys[1];
+                }
+                t.items.push(Item { class: Class::Button, id: GAMEPAD, text: "Gamepad".into(), style, ex_style: 0, rect: audio });
             }
         }
         // the 3DFX Options group taller for our lighting boxes and the Advanced Graphics
@@ -448,13 +453,16 @@ pub fn adjust(template: u32, t: &mut Template) {
         let place = |id: u32| t.items.iter().find(|i| i.id == id).map(|i| i.rect);
         let (Some(label), Some(combo)) = (place(PROCESSOR_LABEL), place(PROCESSOR_COMBO)) else { return };
         let filtering = place(FILTERING);
+        let audio = place(AUDIO_BUTTON);
         let display_mode = place(DISPLAY_MODE);
         let game_fullscreen = place(GAME_FULLSCREEN);
         let group = place(OPTIONS_GROUP);
         let gamma = place(GAMMA);
         // wider than the game's label: up to the 3DFX Options group (x 132)
         if !paused {
-            t.items.push(Item { class: Class::Static, id: RENDERER_LABEL, text: "Renderer (needs restart)".into(), style: VISIBLE, ex_style: 0, rect: [label[0], label[1], 122, label[3]] });
+            // (read as the game starts: in a browser, at the next load of the page)
+            let text = if cfg!(target_arch = "wasm32") { "Renderer (after a reload)" } else { "Renderer (needs restart)" };
+            t.items.push(Item { class: Class::Static, id: RENDERER_LABEL, text: text.into(), style: VISIBLE, ex_style: 0, rect: [label[0], label[1], 122, label[3]] });
             t.items.push(Item { class: Class::ComboBox, id: RENDERER, text: String::new(), style: VISIBLE | TABSTOP | 3, ex_style: 0, rect: combo });
         }
         if let Some(r) = display_mode {
@@ -521,6 +529,13 @@ pub fn adjust(template: u32, t: &mut Template) {
                 t.items.push(Item { class: Class::ComboBox, id, text: String::new(), style: VISIBLE | TABSTOP | 3, ex_style: 0, rect: c });
             }
         }
+        // Mouse Turning: below the Audio button; from the pause bar, the column's fifth row
+        let mouse_y = if paused { Some(label[1] + 24 * 4) } else { audio.map(|a| a[1] + a[3] + 6) };
+        if let Some(y) = mouse_y {
+            let w = if paused { display_mode.map_or(115, |m| m[2]) } else { combo[2] };
+            t.items.push(Item { class: Class::Static, id: MOUSE_TURN_LABEL, text: "Mouse Turning".into(), style: VISIBLE, ex_style: 0, rect: [combo[0], y, w, 8] });
+            t.items.push(Item { class: Class::ComboBox, id: MOUSE_TURN, text: String::new(), style: VISIBLE | TABSTOP | 3, ex_style: 0, rect: [combo[0], y + 10, w, 100] });
+        }
         if let Some(y) = t.items.iter().find(|i| i.id == OK).map(|i| i.rect[1]) {
             for item in t.items.iter_mut().filter(|i| i.id == OK || i.id == CANCEL) {
                 item.rect[1] += 15;
@@ -531,9 +546,9 @@ pub fn adjust(template: u32, t: &mut Template) {
             t.items.push(Item { class: Class::Button, id: HIGHLIGHT, text: "Highlight Interactables".into(), style: VISIBLE | TABSTOP | 3, ex_style: 0, rect: [7, y - 10, 130, 9] });
         }
         // what a page cannot do, or would work against its bar: fullscreen and V-Sync, a size
-        // of its own (the bar's Scale) and the choice of renderer (the 3D one is used)
+        // of its own (the bar's Scale)
         if cfg!(target_arch = "wasm32") {
-            t.items.retain(|i| ![RENDERER_LABEL, RENDERER, RESOLUTION, FULLSCREEN, VSYNC, DISPLAY_MODE_LABEL, WINDOW_NOTE].contains(&i.id));
+            t.items.retain(|i| ![RESOLUTION, FULLSCREEN, VSYNC, DISPLAY_MODE_LABEL, WINDOW_NOTE].contains(&i.id));
         }
     }
 }
@@ -656,6 +671,10 @@ pub fn init(d: &mut Dialog) {
         }
     }
     if d.template == PREFERENCES {
+        // the game's "3DFX Options" (named at WM_INITDIALOG): it holds the picture's settings
+        if let Some(c) = d.control(OPTIONS_GROUP) {
+            c.text = "Video Preferences".into();
+        }
         // the game names it at WM_INITDIALOG; it shares its row with Gamepad now
         if d.control(GAMEPAD).is_some() {
             if let Some(c) = d.control(CONTROLLER_BUTTON) {
@@ -670,8 +689,8 @@ pub fn init(d: &mut Dialog) {
         let current = renderer();
         if let Some(c) = d.control(RENDERER) {
             if let Kind::Combo { items, sel, .. } = &mut c.kind {
-                *items = RENDERERS.iter().map(|r| (r.to_string(), 0)).collect();
-                *sel = RENDERERS.iter().position(|r| r.eq_ignore_ascii_case(&current)).map_or(0, |k| k as i32);
+                *items = RENDERERS.iter().enumerate().map(|(k, &(_, name))| (name.to_string(), k as u32)).collect();
+                *sel = RENDERERS.iter().position(|(value, _)| value.eq_ignore_ascii_case(&current)).map_or(0, |k| k as i32);
             }
         }
         // only the Glide renderer draws wide; the box sits in its options group
@@ -705,6 +724,17 @@ pub fn init(d: &mut Dialog) {
             if let Kind::Combo { items, sel, .. } = &mut c.kind {
                 *items = crate::platform::stats::CHOICES.iter().enumerate().map(|(k, &name)| (name.into(), k as u32)).collect();
                 *sel = crate::platform::stats::place() as i32;
+            }
+        }
+        let turn = crate::platform::mouse::percent();
+        if let Some(c) = d.control(MOUSE_TURN) {
+            if let Kind::Combo { items, sel, .. } = &mut c.kind {
+                *items = crate::platform::mouse::CHOICES.iter().map(|&p| (if p == 0 { "Off".into() } else { format!("{p}%") }, p)).collect();
+                // (the page's bar has steps of its own)
+                if !items.iter().any(|i| i.1 == turn) {
+                    items.push((format!("{turn}%"), turn));
+                }
+                *sel = items.iter().position(|i| i.1 == turn).unwrap_or(0) as i32;
             }
         }
         if let Some(c) = d.control(SKIP_INTRO) {
@@ -895,11 +925,11 @@ pub fn ok(d: &mut Dialog) {
     }
     if d.template == PREFERENCES {
         let chosen = d.control(RENDERER).and_then(|c| match &c.kind {
-            Kind::Combo { items, sel, .. } => items.get(*sel as usize).map(|i| i.0.clone()),
+            Kind::Combo { items, sel, .. } => items.get(*sel as usize).and_then(|i| RENDERERS.get(i.1 as usize)),
             _ => None,
         });
-        if let Some(r) = chosen {
-            let mut v = r.into_bytes();
+        if let Some(&(value, _)) = chosen {
+            let mut v = value.as_bytes().to_vec();
             v.push(0);
             advapi32::set_value("", "Group", 1, &v);
         }
@@ -912,6 +942,12 @@ pub fn ok(d: &mut Dialog) {
         }
         if let Some(v) = size {
             crate::platform::display::set_chosen((v != 0).then_some((v >> 16, v & 0xffff)));
+        }
+        if let Some(turn) = d.control(MOUSE_TURN).and_then(|c| match &c.kind {
+            Kind::Combo { items, sel, .. } => items.get(*sel as usize).map(|i| i.1),
+            _ => None,
+        }) {
+            crate::platform::mouse::set_percent(turn);
         }
         let fps = d.control(FRAME_RATE).and_then(|c| match &c.kind {
             Kind::Combo { items, sel, .. } => items.get(*sel as usize).map(|i| i.1),

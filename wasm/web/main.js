@@ -1,7 +1,7 @@
 // The page: says what a browser lacks, loads the runtime, runs the game as the scheduler's first
 // thread inside the Emupedia shell, and hands it the canvas, the input and the data files.
 import { MANIFEST } from './data-root.js';
-import { dress } from './landing-art.js';
+import { mouse } from './mouse.js';
 
 const status = document.getElementById('status');
 const canvas = document.getElementById('game');
@@ -58,9 +58,6 @@ async function play() {
 	// (the game writes files only once it runs, when the shell below is made)
 	files.configure({ memory: ex.memory, arrived: glue.file_arrived, failed: glue.file_failed, changed: new Map(entries.map(([path, , stamp]) => [path, stamp])), problem: (error) => shell.storageProblem(error) });
 	glue.set_manifest(JSON.stringify(entries.map(([path, size]) => [path, size])));
-	// the landing page takes the menu's own art from the data (the game reads it too, once fetched)
-	const art = entries.find(([path]) => /(^|\/)febmp\.bin$/i.test(path));
-	if (art) await files.load(art[0], art[1]).then((bytes) => dress(landing, bytes)).catch((error) => console.warn(`the page keeps its plain look: ${error.message}`));
 	// the saves and settings of earlier visits, over what the server has
 	for (const [path, bytes] of files.kept()) glue.file_kept(path, bytes);
 	// (the picture kept once shown: the shell's effects, scalers and filler copy it)
@@ -77,10 +74,14 @@ async function play() {
 	page.useMemory(ex.memory);
 	page.whenShown(glue.frame_shown);
 	page.whenSound(glue.mix_audio);
-	page.whenExited(() => {
+	// Quit goes back to the landing page: the page is loaded anew (the game cannot be started again
+	// in the same one, and what it saves is kept already), without asking about leaving. A game that
+	// ended badly says so
+	page.whenExited((code) => {
 		scheduler.stop();
 		shell.stop();
-		shell.showEnd('Game ended', '');
+		if (code === 0) shell.core.reload();
+		else shell.showEnd(`Game ended (exit code ${code})`, '');
 	});
 	// a browser can take a page's graphics away (the computer slept, the graphics driver reset,
 	// too many pages drawing in 3D) and the game cannot make them again: it stops here and says
@@ -100,7 +101,7 @@ async function play() {
 	const measured = displayHz().then(glue.set_display_hz);
 	await Promise.race([measured, new Promise((done) => setTimeout(done, 1000))]);
 	// (for the checks: only test builds have these)
-	if (glue.smoke) window.fcop = { video: glue.video_shown, frames: glue.frames, dialog: glue.dialog_open, depth: glue.depth_buffer, passes: glue.passes, effect: glue.set_effect, highlights: glue.highlights, place: glue.place, bareSpots: glue.bare_spots, heal: glue.heal, audio: glue.audio_callbacks, peak: glue.audio_peak, blends: glue.animation_blends, level: page.volumeLevel, has: glue.dialog_has, render: glue.render_size, player: glue.player_position, shell };
+	if (glue.smoke) window.fcop = { video: glue.video_shown, frames: glue.frames, dialog: glue.dialog_open, depth: glue.depth_buffer, passes: glue.passes, effect: glue.set_effect, highlights: glue.highlights, place: glue.place, bareSpots: glue.bare_spots, heal: glue.heal, audio: glue.audio_callbacks, peak: glue.audio_peak, blends: glue.animation_blends, level: page.volumeLevel, has: glue.dialog_has, render: glue.render_size, player: glue.player_position, heading: glue.player_heading, shell };
 	if (glue.smoke) window.fcop.settings = { state: glue.shell_state, volume: glue.shell_volume, frameRate: glue.shell_frame_rate, bind: glue.shell_bind, reset: glue.shell_reset_keys, vk: glue.shell_vk };
 	// the game opens with its movies, and the browser lets them be heard only after a click or
 	// a key: it starts then. (Listening for the game's input only after that keeps the click
@@ -111,32 +112,20 @@ async function play() {
 	if (lost) return;
 	shell.show();
 	shell.start();
-	events(glue, scheduler, sizer);
+	events(glue, scheduler, sizer, page.gameCursor);
 	followGame(shell, glue);
 	say('');
 	await scheduler.run('start');
 }
 
 /** The canvas's size, the mouse, the keys, the focus and whether the page is in sight. */
-function events(game, scheduler, sizer) {
+function events(game, scheduler, sizer, cursor) {
 	new ResizeObserver(sizer.refresh).observe(canvas);
 	// (a move to a screen of another scale changes the pixels, not the size)
 	window.addEventListener('resize', sizer.refresh);
 	sizer.refresh();
 
-	const at = (event) => {
-		const box = canvas.getBoundingClientRect();
-		return [Math.round((event.clientX - box.left) * (canvas.width / box.width)), Math.round((event.clientY - box.top) * (canvas.height / box.height))];
-	};
-	// the DOM's buttons (left, middle, right, back, forward) as the game's (left, right, middle, ...)
-	const BUTTONS = [0, 2, 1, 3, 4];
-	canvas.addEventListener('mousemove', (event) => game.input_move(...at(event)));
-	canvas.addEventListener('mousedown', (event) => {
-		event.preventDefault();
-		game.input_move(...at(event));
-		game.input_button(BUTTONS[event.button] ?? 0, true);
-	});
-	window.addEventListener('mouseup', (event) => game.input_button(BUTTONS[event.button] ?? 0, false));
+	mouse(canvas, game, cursor);
 	canvas.addEventListener('contextmenu', (event) => event.preventDefault());
 	canvas.addEventListener(
 		'wheel',

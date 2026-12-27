@@ -99,7 +99,7 @@ try {
 		await page.until('fcop.dialog()', 10_000);
 		const fetched = await page.evaluate('__fetched.length');
 		try {
-			await page.click(209, 196);
+			await page.click(209, 225);
 			await page.sleep(3000);
 			assert.deepEqual(await page.evaluate(`__fetched.slice(${fetched}).filter((u) => /missions/i.test(u))`), []);
 		} finally {
@@ -197,7 +197,6 @@ try {
 		await walking.open(url);
 		await begin(walking);
 		await skipMovies(walking);
-		await walking.sleep(12_000);
 		await walking.click(...PREFERENCES);
 		await walking.until('fcop.dialog()', 10_000);
 		await walking.click(418, 311); // "Frame Rate"
@@ -227,7 +226,6 @@ try {
 		await assault.open(url);
 		await begin(assault);
 		await skipMovies(assault);
-		await assault.sleep(12_000);
 		await assault.click(506, 47); // "map": Precinct Assault
 		await assault.sleep(1000);
 		await assault.click(484, 303);
@@ -241,19 +239,19 @@ try {
 	});
 
 	await part('Quit', async () => {
-		// Quit says the game has ended, and nothing more
+		// Quit goes back to the landing page: the page loaded anew, without asking about leaving
 		const quitting = await browser.page();
 		await quitting.open(url);
 		await begin(quitting);
 		await skipMovies(quitting);
-		await quitting.sleep(12_000);
+		await quitting.evaluate('window.__quitting = true'); // gone with this page
 		await quitting.click(156, 304);
 		await quitting.until('fcop.dialog()', 10_000); // "Do you really want to quit?"
 		await quitting.click(278, 262); // "Yes"
-		const ended = `document.querySelector('#overlay:not([hidden]) #overlay-title')?.textContent`;
-		await quitting.until(`${ended} === 'Game ended'`, 30_000);
+		await quitting.until(`!window.__quitting && !document.getElementById('landing').hidden && document.getElementById('status').textContent === 'Click to play'`, 60_000);
 		await quitting.sleep(1000);
 		assert.deepEqual(quitting.errors, [], 'no errors on quitting');
+		assert.deepEqual(quitting.asked, [], 'the browser did not ask about leaving');
 	});
 
 	await part('Host and Join', async () => {
@@ -262,7 +260,6 @@ try {
 		await net.open(url);
 		await begin(net);
 		await skipMovies(net);
-		await net.sleep(12_000);
 		for (const y of [161, 191]) {
 			await net.click(156, y);
 			await net.sleep(3000);

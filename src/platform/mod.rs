@@ -41,6 +41,7 @@ pub mod light;
 pub mod lights;
 pub mod menumusic;
 pub mod menupad;
+pub mod mouse;
 pub mod alternative_menu;
 pub mod misc;
 pub mod progress_stats;
