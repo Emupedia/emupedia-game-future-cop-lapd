@@ -24,7 +24,7 @@ const movies = resolve(option('--movies') ?? fileURLToPath(new URL('../build/mov
 const port = Number(option('--port') ?? 8410);
 
 // (a style sheet of the wrong type is ignored by the browser, and an SVG not shown)
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.json': 'application/json', '.mp4': 'video/mp4' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8', '.wasm': 'application/wasm', '.json': 'application/json', '.mp4': 'video/mp4' };
 // the game's program is built into the site; no program is handed out
 const PROGRAMS = /\.(exe|dll)$/i;
 

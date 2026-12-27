@@ -3,8 +3,9 @@
 > [!IMPORTANT]
 > ## 🤖 Slopcoded with AI, from start to finish
 >
-> **The browser port in this repository was made with AI, from the first line to the last** (see [wasm/README.md](wasm/README.md)): it was written by an AI (Claude, through Claude Code),
-> with a human giving the directions and trying out the results. It was **slopcoded**: it was not written by hand and has not had a human code review.
+> **The browser port in this repository was made with AI, from the first line to the last** (see [wasm/README.md](wasm/README.md)), and so were the changes it brought to the game's own code in `src/`
+> (among them the highlight of what the Action button would work on). All of it was written by an AI (Claude, through Claude Code), with a human giving the directions and trying out the results:
+> it is **slopcoded**, not written by hand, and has not had a human code review.
 >
 > **Not this port's AI work:** the game, and the native Rust port it is built on (future_rust_cop and its authors).
 

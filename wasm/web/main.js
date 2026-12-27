@@ -2,8 +2,13 @@
 // thread inside the Emupedia shell, and hands it the canvas, the input and the data files.
 const status = document.getElementById('status');
 const canvas = document.getElementById('game');
-const say = (text) => {
+const landing = document.getElementById('landing');
+/** The landing page's screen says `text` ('busy', 'ready' for a click, or 'error'); nothing
+ *  takes the page away from the game. */
+const say = (text, state = 'busy') => {
 	status.textContent = text;
+	status.dataset.state = state;
+	landing.hidden = !text;
 };
 
 /** The screen's pictures a second: from the middle one of the times between its next ones. */
@@ -38,7 +43,7 @@ async function play() {
 	const missing = [];
 	if (!('Suspending' in WebAssembly)) missing.push('pausable WebAssembly (JSPI)');
 	if (!document.createElement('canvas').getContext('webgl2')) missing.push('WebGL 2');
-	if (missing.length) return say(`This browser cannot run the game: it lacks ${missing.join(' and ')}. Try a current Chrome or Edge.`);
+	if (missing.length) return say(`This browser cannot run the game: it lacks ${missing.join(' and ')}. Try a current Chrome or Edge.`, 'error');
 	say('Loading the game…');
 	// (only now: these need what was just checked)
 	const [glue, { drive }, files, page, { createCanvasShell }, { shellOptions, followGame }] = await Promise.all([import('./fcop.js'), import('./sched.js'), import('./files.js'), import('./page.js'), import('./shell/canvas-shell.js'), import('./shell-config.js')]);
@@ -81,7 +86,7 @@ async function play() {
 	// the game opens with its movies, and the browser lets them be heard only after a click or
 	// a key: it starts then. (Listening for the game's input only after that keeps the click
 	// from skipping the first movie)
-	say('Click to play');
+	say('Click to play', 'ready');
 	await pressed();
 	shell.show();
 	shell.start();
@@ -147,5 +152,5 @@ function events(game, scheduler, sizer) {
 
 play().catch((error) => {
 	console.error(error);
-	say(`The game stopped: ${error?.message ?? error}`);
+	say(`The game stopped: ${error?.message ?? error}`, 'error');
 });

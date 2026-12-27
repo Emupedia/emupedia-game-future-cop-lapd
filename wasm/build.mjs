@@ -53,4 +53,7 @@ rmSync(alone);
 renameSync(merged, alone);
 cpSync(join(root, 'wasm', 'web'), site, { recursive: true });
 cpSync(shell, join(site, 'shell'), { recursive: true });
+// the landing page's face, the launcher's, with its licence
+cpSync(join(root, 'launcher', 'assets', 'Orbitron.ttf'), join(site, 'Orbitron.ttf'));
+cpSync(join(root, 'launcher', 'assets', 'OFL.txt'), join(site, 'Orbitron-OFL.txt'));
 console.log(`built ${site}`);
