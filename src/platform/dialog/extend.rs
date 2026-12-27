@@ -52,7 +52,7 @@ const CAMERA_LABEL: u32 = 1063;
 const TRANSFORM_Y: i32 = 224;
 /// Track checkbox IDs fit within the dialog's reserved range for our controls.
 const MENU_MUSIC_FIRST: u32 = FIRST_OURS + 48;
-const MENU_MUSIC_LIMIT: usize = (HIGHLIGHT - MENU_MUSIC_FIRST) as usize;
+const MENU_MUSIC_LIMIT: usize = (SHOW_FPS_LABEL - MENU_MUSIC_FIRST) as usize;
 /// Its gamma slider (shown with Glide); the game reads it only when Glide starts.
 const GAMMA: u32 = 1118;
 /// The game's gamma: slider position * [GAMMA_SCALE] - [GAMMA_BASE] (doubles, as 0x43a540).
@@ -165,8 +165,9 @@ const SHADOW_QUALITY_LABEL: u32 = FIRST_OURS + 30;
 const SHADOW_QUALITY: u32 = FIRST_OURS + 31;
 /// Right of the Frame Rate combo (`fps::vsync`).
 const VSYNC: u32 = FIRST_OURS + 32;
-/// Right of Fullscreen: the frame rate display (`stats.rs`).
+/// Below the Frame Rate row: the frame rate display, off or in a corner (`stats.rs`).
 const SHOW_FPS: u32 = FIRST_OURS + 33;
+const SHOW_FPS_LABEL: u32 = FIRST_OURS + 0xfe;
 /// Advanced Graphics: the 3D picture's depth test (`zbuffer.rs`).
 const DEPTH_BUFFER: u32 = FIRST_OURS + 34;
 /// Advanced Graphics: models' animations blended between their frames (`anim.rs`).
@@ -185,7 +186,7 @@ pub const GAMEPAD_SECONDARY: u32 = FIRST_OURS + 44;
 /// Preferences: skip the logo and intro videos at the start (`dshow::skip_intro`).
 const SKIP_INTRO: u32 = FIRST_OURS + 43;
 /// Preferences: light what a press of Action would work on (`highlight.rs`); the last of our
-/// numbers, above the menu music's.
+/// numbers, above the menu music's (and the Show FPS label's).
 const HIGHLIGHT: u32 = FIRST_OURS + 0xff;
 /// The Controller dialog's "Player1" / "Player2 " titles.
 const PLAYER_TITLES: [u32; 2] = [1025, 1154];
@@ -449,9 +450,6 @@ pub fn adjust(template: u32, t: &mut Template) {
             let x = filtering.map_or(r[0], |f| f[0]);
             let y = display_mode.map_or(r[1], |m| m[1]);
             t.items.push(Item { class: Class::Button, id: FULLSCREEN, text: "Fullscreen".into(), style: VISIBLE | TABSTOP | 3, ex_style: 0, rect: [x, y, 56, r[3] - 1] });
-            // on the same row, where Widescreen is below Filtering
-            let x = filtering.map_or(x + 58, |f| f[0] + 58);
-            t.items.push(Item { class: Class::Button, id: SHOW_FPS, text: "Show FPS".into(), style: VISIBLE | TABSTOP | 3, ex_style: 0, rect: [x, y, 70, r[3] - 1] });
         }
         if let Some(f) = filtering {
             // an auto check box (BS_AUTOCHECKBOX) right of Filtering
@@ -474,7 +472,7 @@ pub fn adjust(template: u32, t: &mut Template) {
             // between the group and the OK button's row, the combos up to the group's right
             // edge, each row moving OK and Cancel down; from the pause bar in the left column,
             // emptied there, from the Processor Select label on, each label above its combo
-            let rows = [(FRAME_RATE_LABEL, FRAME_RATE, "Frame Rate"), (TEXTURES_LABEL, TEXTURES, "Textures"), (MSAA_LABEL, MSAA, "Anti-alias")];
+            let rows = [(FRAME_RATE_LABEL, FRAME_RATE, "Frame Rate"), (SHOW_FPS_LABEL, SHOW_FPS, "Show FPS"), (TEXTURES_LABEL, TEXTURES, "Textures"), (MSAA_LABEL, MSAA, "Anti-alias")];
             for (k, (label_id, id, text)) in rows.into_iter().enumerate() {
                 let k = k as i32;
                 let (mut l, mut c) = if paused {
@@ -687,7 +685,10 @@ pub fn init(d: &mut Dialog) {
             c.check = crate::platform::fps::vsync() as u32;
         }
         if let Some(c) = d.control(SHOW_FPS) {
-            c.check = crate::platform::stats::enabled() as u32;
+            if let Kind::Combo { items, sel, .. } = &mut c.kind {
+                *items = crate::platform::stats::CHOICES.iter().enumerate().map(|(k, &name)| (name.into(), k as u32)).collect();
+                *sel = crate::platform::stats::place() as i32;
+            }
         }
         if let Some(c) = d.control(SKIP_INTRO) {
             c.check = crate::platform::dshow::skip_intro() as u32;
@@ -906,8 +907,12 @@ pub fn ok(d: &mut Dialog) {
                 fps::set_chosen(f);
             }
         }
-        if let Some(on) = d.control(SHOW_FPS).map(|c| c.check != 0) {
-            crate::platform::stats::set_enabled(on);
+        let corner = d.control(SHOW_FPS).and_then(|c| match &c.kind {
+            Kind::Combo { items, sel, .. } => items.get(*sel as usize).map(|i| i.1),
+            _ => None,
+        });
+        if let Some(corner) = corner {
+            crate::platform::stats::set_place(corner);
         }
         if let Some(on) = d.control(SKIP_INTRO).map(|c| c.check != 0) {
             crate::platform::dshow::set_skip_intro(on);

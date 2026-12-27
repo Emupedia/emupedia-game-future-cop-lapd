@@ -600,7 +600,7 @@ impl Gl {
         }
     }
 
-    /// FCOP_STATS' display in the top left corner, twice its size from 900 rows on (`new`: its
+    /// FCOP_STATS' display in the chosen corner, twice its size from 900 rows on (`new`: its
     /// pixels when they changed).
     fn draw_stats(&mut self, new: Option<Vec<u32>>, w: u32, h: u32) {
         let gl = &self.gl;
@@ -608,9 +608,11 @@ impl Gl {
         if let Some(px) = new {
             upload(gl, t, &px, super::stats::W as u32, super::stats::H as u32);
         }
-        let scale = if h >= 900 { 2.0 } else { 1.0 };
-        let (x0, y0) = (-1.0 + 2.0 * 8.0 / w as f32, 1.0 - 2.0 * 8.0 / h as f32);
-        let (x1, y1) = (x0 + 2.0 * super::stats::W as f32 * scale / w as f32, y0 - 2.0 * super::stats::H as f32 * scale / h as f32);
+        let scale = if h >= 900 { 2 } else { 1 };
+        let size = (super::stats::W as u32 * scale, super::stats::H as u32 * scale);
+        let (left, top) = super::stats::origin(super::stats::place(), (w, h), size);
+        let (x0, y0) = (-1.0 + 2.0 * left as f32 / w as f32, 1.0 - 2.0 * top as f32 / h as f32);
+        let (x1, y1) = (x0 + 2.0 * size.0 as f32 / w as f32, y0 - 2.0 * size.1 as f32 / h as f32);
         unsafe {
             gl.color_mask(true, true, true, false);
             gl.use_program(Some(self.blit));

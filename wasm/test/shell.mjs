@@ -139,7 +139,7 @@ try {
 	await r.until('fcop.dialog()', 10_000);
 	for (const id of [0x7e01, 0x7e03, 0x7e04, 0x7e20]) assert(!(await r.evaluate(`fcop.has(101, ${id})`)), `control ${id.toString(16)} is hidden`);
 	assert(await r.evaluate('fcop.has(101, 0x7e21)'), 'Show FPS stays');
-	await r.click(160, 428); // "Ok"
+	await r.click(160, 440); // "Ok"
 	await r.until('!fcop.dialog()', 10_000);
 	assert(!(await kept(r, 'registry.txt')).includes('FrameRate'), 'the rate still follows the screen');
 	// a registry as a native game folder could bring: the software renderer and 320x200
@@ -176,16 +176,16 @@ try {
 	// the game's own Audio screen moves the bar's slider
 	await w.click(158, 244);
 	await w.until('fcop.dialog()', 10_000);
-	await w.click(209, 208); // "Audio"
+	await w.click(209, 196); // "Audio"
 	await w.sleep(1000);
 	await w.click(265, 194); // the left end of Music Volume
 	await w.click(159, 379); // "Ok"
 	await w.until(`Number(document.getElementById('vol-music').value) < 10`, 5_000);
 	// Preferences' frame rate shows in the bar
-	await w.click(418, 323); // "Frame Rate"
+	await w.click(418, 311); // "Frame Rate"
 	await w.sleep(800);
-	await w.click(418, 337); // "Original"
-	await w.click(160, 428); // "Ok"
+	await w.click(418, 325); // "Original"
+	await w.click(160, 440); // "Ok"
 	await w.until(`document.getElementById('smooth').value === '0'`, 5_000);
 	// and the bar's choice is the game's
 	await set(w, 'smooth', '60');

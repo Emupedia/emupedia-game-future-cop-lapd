@@ -167,9 +167,9 @@ try {
 	await page.until('fcop.dialog()', 10_000);
 	assert(await page.evaluate(`fcop.has(101, ${HIGHLIGHT_BOX})`), 'the box is in Preferences');
 	await page.sleep(500);
-	await page.click(150, 383); // "Highlight Interactables"
+	await page.click(150, 395); // "Highlight Interactables"
 	await page.sleep(500);
-	await page.click(160, 428); // "Ok"
+	await page.click(160, 440); // "Ok"
 	await page.until('!fcop.dialog()', 10_000);
 	await page.sleep(1000);
 	assert.match(await kept(), /HighlightInteractables = dword:00000000/, 'switched off, and kept');

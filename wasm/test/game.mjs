@@ -20,15 +20,32 @@ export async function skipMovies(p) {
 	}
 }
 
-/** The white pixels in the window's top left corner, where Show FPS draws. */
-export async function whiteInCorner(p) {
+/** Preferences' drop-down for the frame rate display: opened, and `choice` taken (0 off, 1 top
+ *  left, 2 top right, 3 bottom left, 4 bottom right). */
+export async function chooseFps(p, choice) {
+	await p.click(FPS_LIST.x, FPS_LIST.y);
+	await p.sleep(500);
+	await p.click(FPS_LIST.x, FPS_LIST.first + FPS_LIST.row * choice);
+	await p.sleep(500);
+}
+const FPS_LIST = { x: 453, y: 335, first: 350, row: 11 };
+
+/** The white pixels of the frame rate display's text where `corner` (1...4, as above) has it. The
+ *  game places it in its canvas's own pixels, which the page may show larger or smaller: 240 x 70
+ *  of them (twice that from 900 rows on), 8 in from the corner's two edges. */
+export async function whiteInCorner(p, corner = 1) {
 	return p.evaluate(`(async () => {
 		const img = new Image();
 		img.src = 'data:image/png;base64,${await p.screenshot()}';
 		await img.decode();
 		const g = new OffscreenCanvas(img.width, img.height).getContext('2d');
 		g.drawImage(img, 0, 0);
-		const d = g.getImageData(8, 8, 240, 44).data;
+		const canvas = document.getElementById('game'), box = canvas.getBoundingClientRect();
+		const k = (box.width / canvas.width) * devicePixelRatio; // picture pixels a canvas pixel
+		const s = canvas.height >= 900 ? 2 : 1;
+		const x = ${corner} === 2 || ${corner} === 4 ? canvas.width - 240 * s - 8 : 8;
+		const y = ${corner} > 2 ? canvas.height - 70 * s - 8 : 8;
+		const d = g.getImageData(box.left * devicePixelRatio + x * k, box.top * devicePixelRatio + y * k, 240 * s * k, 22 * s * k).data;
 		let n = 0;
 		for (let i = 0; i < d.length; i += 4) if (d[i] > 240 && d[i + 1] > 240 && d[i + 2] > 240) n++;
 		return n;

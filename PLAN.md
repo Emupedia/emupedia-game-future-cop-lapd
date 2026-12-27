@@ -91,6 +91,8 @@ Next:
 - [ ] Highlight of what the Action button would work on (`highlight.rs`, 2026-12-27; "Highlight
   Interactables" in Preferences; a steady, see-through green; checked in the browser, to be checked by
   the user natively)
+- [ ] "Show FPS" in Preferences (and the launcher) is a drop-down: off, or one of the four corners
+  (2026-12-27; checked in the browser, to be checked by the user natively)
 - [ ] PlayStation look in Glide (`light.rs`, 2026-11-04; to be checked by the user):
   - Texture Coloring: light above the texture's own brightness (byte 0x80 = 1.0, up to
     2.0: lamps, flashes) as the software renderer and the PlayStation show it; the game's

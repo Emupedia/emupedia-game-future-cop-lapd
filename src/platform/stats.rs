@@ -1,5 +1,6 @@
 //! `FCOP_STATS=1` (on with `FCOP_SAMPLE=1` too): frames a second and frame times, drawn by us
-//! in the window's top left corner, so no overlay tool (RivaTuner) has to hook into our GL.
+//! in the corner of the window chosen in Preferences, so no overlay tool (RivaTuner) has to hook
+//! into our GL.
 //! Counted are the new pictures shown (`picture`: Glide's and 2D frames), not the window's
 //! repaints. The text is the last half second's: frames a second and the mean frame time,
 //! then the longest and the 99th percentile frame time of the last second. The graph goes by
@@ -9,23 +10,63 @@
 //! columns before (50 ms), joined to the previous column; a frame longer than a column is a plateau over the columns it lies within
 //! (a hitch stays as tall as it was). Yellow above 8.3 ms (under 120 fps), red above 16.7 ms (under 60 fps).
 //! Redrawn 60 times a second; not in FCOP_SHOT's pictures.
+use super::advapi32;
 use super::dialog::draw::glyph;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 use crate::host::time::Instant;
 use std::time::Duration;
 
-/// "Show Frame Rate" in Advanced Graphics (REG_DWORD `ShowFps`, default off; `FCOP_STATS=0/1`).
-static SHOW: super::light::Setting = super::light::Setting::with_default("ShowFps", "FCOP_STATS", false);
+/// The choices of the drop-down in Preferences, in the order of the value kept: off, or the
+/// corner the display is in.
+pub const CHOICES: [&str; 5] = ["Off", "Top Left", "Top Right", "Bottom Left", "Bottom Right"];
+
+/// REG_DWORD `ShowFps`: 0 off (default), 1...4 the corners as in `CHOICES` (1, top left, is
+/// where the check box there was before had it); `FCOP_STATS=0...4` over it. u32::MAX: not read
+/// yet.
+static PLACE: AtomicU32 = AtomicU32::new(u32::MAX);
+
+/// The value from what is set: the environment's over the registry's.
+fn place_from(env: Option<&str>, stored: Option<u32>) -> u32 {
+    let v = match env {
+        Some(text) => text.parse().unwrap_or(1),
+        None => stored.unwrap_or(0),
+    };
+    if v < CHOICES.len() as u32 { v } else { 1 }
+}
+
+/// 0 off, else the corner (`CHOICES`).
+pub fn place() -> u32 {
+    let v = PLACE.load(Ordering::Relaxed);
+    if v != u32::MAX {
+        return v;
+    }
+    let env = std::env::var("FCOP_STATS").ok();
+    let stored = advapi32::value("", "ShowFps").and_then(|(_, d)| Some(u32::from_le_bytes(d.get(..4)?.try_into().ok()?)));
+    let v = place_from(env.as_deref(), stored);
+    PLACE.store(v, Ordering::Relaxed);
+    v
+}
 
 pub fn on() -> bool {
     static SAMPLE: OnceLock<bool> = OnceLock::new();
-    SHOW.get() || *SAMPLE.get_or_init(|| std::env::var_os("FCOP_SAMPLE").is_some_and(|v| v != "0"))
+    place() != 0 || *SAMPLE.get_or_init(|| std::env::var_os("FCOP_SAMPLE").is_some_and(|v| v != "0"))
 }
 
-/// The box: saved, and shown (or not) from the next picture on, counting afresh.
-pub fn set_enabled(on: bool) {
-    SHOW.set(on);
+/// Where a picture of size `picture` goes in a window of size `window`: its top left pixel, 8
+/// pixels from both edges of the chosen corner (top left when only `FCOP_SAMPLE` shows it).
+pub fn origin(place: u32, window: (u32, u32), picture: (u32, u32)) -> (u32, u32) {
+    let far = |window: u32, picture: u32| window.saturating_sub(picture + 8);
+    let x = if matches!(place, 2 | 4) { far(window.0, picture.0) } else { 8 };
+    let y = if matches!(place, 3 | 4) { far(window.1, picture.1) } else { 8 };
+    (x, y)
+}
+
+/// Preferences' OK: saved, and shown there (or not) from the next picture on, counting afresh.
+pub fn set_place(place: u32) {
+    PLACE.store(place, Ordering::Relaxed);
+    advapi32::set_value("", "ShowFps", 4, &place.to_le_bytes());
     let s = &mut *STATS.lock().unwrap();
     s.start = None;
     s.last = None;
@@ -36,10 +77,6 @@ pub fn set_enabled(on: bool) {
     s.text = [String::new(), String::new()];
     s.text_at = None;
     s.drawn = None;
-}
-
-pub fn enabled() -> bool {
-    SHOW.get()
 }
 
 /// Columns of the graph, one pixel each: the picture's width.
@@ -230,3 +267,34 @@ fn text(px: &mut [u32], x: usize, y: usize, s: &str, c: u32) {
 }
 
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saved_values() {
+        // nothing saved: off; the old check box's "on" (1) stays where it showed, top left
+        assert_eq!(place_from(None, None), 0);
+        assert_eq!(place_from(None, Some(1)), 1);
+        assert_eq!(place_from(None, Some(4)), 4);
+        assert_eq!(place_from(None, Some(9)), 1);
+        // FCOP_STATS over what is saved
+        assert_eq!(place_from(Some("3"), Some(1)), 3);
+        assert_eq!(place_from(Some("0"), Some(2)), 0);
+        assert_eq!(place_from(Some("yes"), None), 1);
+    }
+
+    #[test]
+    fn corners() {
+        // a 240 x 70 picture in a 1280 x 960 window, 8 pixels in from the corner's two edges
+        assert_eq!(origin(1, (1280, 960), (240, 70)), (8, 8));
+        assert_eq!(origin(2, (1280, 960), (240, 70)), (1032, 8));
+        assert_eq!(origin(3, (1280, 960), (240, 70)), (8, 882));
+        assert_eq!(origin(4, (1280, 960), (240, 70)), (1032, 882));
+        // shown for FCOP_SAMPLE alone: top left
+        assert_eq!(origin(0, (1280, 960), (240, 70)), (8, 8));
+        // a window smaller than the picture: not off the top or left
+        assert_eq!(origin(4, (100, 50), (240, 70)), (0, 0));
+    }
+}

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { launch } from './cdp.mjs';
-import { begin, save, skipMovies, whiteInCorner } from './game.mjs';
+import { begin, save, skipMovies, whiteInCorner, chooseFps } from './game.mjs';
 
 const data = process.env.FCOP_DATA;
 if (!data) {
@@ -40,7 +40,7 @@ const openPreferences = async (p) => {
 };
 /** The Audio screen, `change` done in it, "Ok". */
 const audio = async (p, change) => {
-	await p.click(209, 208); // "Audio"
+	await p.click(209, 196); // "Audio"
 	await p.sleep(1000);
 	await change();
 	await p.sleep(500);
@@ -50,25 +50,25 @@ const audio = async (p, change) => {
 
 try {
 	const first = await visit();
-	// Preferences: Show FPS on (a setting of the port's), and the effects louder (a setting the
+	// Preferences: the frame rate display at the bottom right (a setting of the port's), and the effects louder (a setting the
 	// game itself writes only as it ends, which a page never does)
 	await openPreferences(first);
-	await first.click(410, 67); // "Show FPS"
+	await chooseFps(first, 4);
 	await audio(first, () => first.click(491, 148)); // the right end of the effects' volume
 	const louder = await volume(first);
 	assert(louder, 'the volume is kept as the Audio screen closes');
-	await first.click(160, 428); // "Ok"
+	await first.click(160, 440); // "Ok"
 	await first.until('!fcop.dialog()', 10_000);
 	await save(first, 'alpha', () => first.click(300, 228)); // the first slot's name
 	assert((await kept(first, 'save.cfg')).includes('alpha'), 'the saved game is kept');
 	await first.open('about:blank');
 
 	const second = await visit();
-	assert((await whiteInCorner(second)) > 100, 'Show FPS is still on');
+	assert((await whiteInCorner(second, 4)) > 100, 'the frame rate display is still at the bottom right');
 	await openPreferences(second);
 	await audio(second, async () => {});
 	assert.equal(await volume(second), louder, 'the volume was read back');
-	await second.click(441, 428); // "Cancel"
+	await second.click(441, 440); // "Cancel"
 	await second.until('!fcop.dialog()', 10_000);
 	// into the second slot: the first visit's save is read, so the file still holds it
 	await save(second, 'beta', async () => {

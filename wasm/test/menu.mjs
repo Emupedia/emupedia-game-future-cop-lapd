@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launch } from './cdp.mjs';
-import { begin, skipMovies, whiteInCorner } from './game.mjs';
+import { begin, skipMovies, whiteInCorner, chooseFps } from './game.mjs';
 
 const data = process.env.FCOP_DATA;
 if (!data) {
@@ -99,7 +99,7 @@ try {
 		await page.until('fcop.dialog()', 10_000);
 		const fetched = await page.evaluate('__fetched.length');
 		try {
-			await page.click(209, 208);
+			await page.click(209, 196);
 			await page.sleep(3000);
 			assert.deepEqual(await page.evaluate(`__fetched.slice(${fetched}).filter((u) => /missions/i.test(u))`), []);
 		} finally {
@@ -111,16 +111,19 @@ try {
 	});
 
 	await part('Show FPS', async () => {
-		// the box in Preferences puts the frame rate display in the window's top left corner
-		await page.click(...PREFERENCES);
-		await page.until('fcop.dialog()', 10_000);
-		await page.click(410, 67);
-		await page.sleep(500);
-		await page.click(160, 428); // "Ok"
-		await page.until('!fcop.dialog()', 10_000);
-		await page.sleep(1500);
-		const white = await whiteInCorner(page);
-		assert(white > 100, `its white text is there (${white} white pixels in the corner)`);
+		// Preferences' drop-down puts the frame rate display in the chosen corner of the window
+		const corners = async () => [await whiteInCorner(page, 1), await whiteInCorner(page, 2), await whiteInCorner(page, 3), await whiteInCorner(page, 4)];
+		const without = await corners();
+		for (const corner of [2, 3, 4, 1]) {
+			await page.click(...PREFERENCES);
+			await page.until('fcop.dialog()', 10_000);
+			await chooseFps(page, corner);
+			await page.click(160, 440); // "Ok"
+			await page.until('!fcop.dialog()', 10_000);
+			await page.sleep(1500);
+			const gained = (await corners()).map((n, i) => n - without[i]);
+			assert(gained[corner - 1] > 100 && gained.every((n, i) => i === corner - 1 || n < 50), `corner ${corner}: its white text there and nowhere else (${gained} pixels gained)`);
+		}
 	});
 
 	await part('a movie without a copy', async () => {
@@ -197,11 +200,11 @@ try {
 		await walking.sleep(12_000);
 		await walking.click(...PREFERENCES);
 		await walking.until('fcop.dialog()', 10_000);
-		await walking.click(418, 323); // "Frame Rate"
+		await walking.click(418, 311); // "Frame Rate"
 		await walking.sleep(800);
-		await walking.click(418, 337); // "Original"
+		await walking.click(418, 325); // "Original"
 		await walking.sleep(500);
-		await walking.click(160, 428); // "Ok"
+		await walking.click(160, 440); // "Ok"
 		await walking.until('!fcop.dialog()', 10_000);
 		await walking.click(484, 303);
 		await walking.until('fcop.depth()', 60_000);

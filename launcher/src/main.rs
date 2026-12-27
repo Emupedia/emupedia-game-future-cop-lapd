@@ -54,7 +54,8 @@ struct Game {
     msaa: u32,
     filter: u32,
     vsync: bool,
-    show_fps: bool,
+    /// 0 off, 1...4 the corner (`fcop::platform::stats::CHOICES`)
+    show_fps: u32,
     fullscreen: bool,
     skip_intro: bool,
     /// Vibration, Vibration2, AdvancedRumble, AdvancedRumble2
@@ -86,7 +87,10 @@ impl Game {
             msaa: get("msaa", 4),
             filter: get("texturefilter", 16),
             vsync: on("vsync", 1),
-            show_fps: on("showfps", 0),
+            show_fps: match get("showfps", 0) {
+                v if (v as usize) < fcop::platform::stats::CHOICES.len() => v,
+                _ => 1,
+            },
             fullscreen: on("fullscreen", 0),
             skip_intro: on("skipintro", 0),
             rumble: [on("vibration", 1), on("vibration2", 1), on("advancedrumble", 0), on("advancedrumble2", 0)],
@@ -103,7 +107,7 @@ impl Game {
             ("Msaa", self.msaa),
             ("TextureFilter", self.filter),
             ("VSync", self.vsync as u32),
-            ("ShowFps", self.show_fps as u32),
+            ("ShowFps", self.show_fps),
             ("Fullscreen", self.fullscreen as u32),
             ("SkipIntro", self.skip_intro as u32),
             ("Vibration", self.rumble[0] as u32),
@@ -400,8 +404,13 @@ impl App {
             ui.add_space(24.0);
             ui.checkbox(&mut g.vsync, "V-Sync");
         });
-        row(ui, "", |ui| {
-            ui.checkbox(&mut g.show_fps, "Show frame rate");
+        row(ui, "Frame rate display", |ui| {
+            let name = |v: usize| fcop::platform::stats::CHOICES[v];
+            ComboBox::from_id_salt("showfps").selected_text(name(g.show_fps as usize)).show_ui(ui, |ui| {
+                for v in 0..fcop::platform::stats::CHOICES.len() {
+                    ui.selectable_value(&mut g.show_fps, v as u32, name(v));
+                }
+            });
         });
         ui.add_space(6.0);
         section(ui, "Quality");
