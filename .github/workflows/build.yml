@@ -27,7 +27,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Test
-        run: cargo test --release
+        run: cargo test --release --features translate
       - name: Build
         run: cargo build --release
       - name: Build the launcher
@@ -55,7 +55,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Test
-        run: cargo test --release
+        run: cargo test --release --features translate
       - name: Build
         run: cargo build --release
       - name: Build the launcher
@@ -80,7 +80,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Test
-        run: cargo test --release
+        run: cargo test --release --features translate
       - name: Build the app
         run: |
           ./tools/macos-app.sh

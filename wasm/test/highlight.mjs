@@ -12,7 +12,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launch } from './cdp.mjs';
-import { begin, skipMovies } from './game.mjs';
+import { begin, skipMovies, press, preferences, leave } from './game.mjs';
 
 const data = process.env.FCOP_DATA;
 if (!data) {
@@ -166,14 +166,13 @@ try {
 	await page.open(url);
 	await begin(page);
 	await skipMovies(page);
-	await page.click(158, 244); // "Preferences"
-	await page.until('fcop.dialog()', 10_000);
+	await preferences(page, 'video');
 	assert(await page.evaluate(`fcop.has(101, ${HIGHLIGHT_BOX})`), 'the box is in Preferences');
 	await page.sleep(500);
-	await page.click(150, 395); // "Highlight Interactables"
+	await press(page, 101, 0x7eff); // "Highlight Interactables"
 	await page.sleep(500);
-	await page.click(160, 440); // "Ok"
-	await page.until('!fcop.dialog()', 10_000);
+	await press(page, 101, 1001); // "Ok"
+	await leave(page);
 	await page.sleep(1000);
 	assert.match(await kept(), /HighlightInteractables = dword:00000000/, 'switched off, and kept');
 	await page.evaluate(`fcop.effect(${HIGHLIGHT}, 1)`);

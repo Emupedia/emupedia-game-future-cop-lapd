@@ -9,29 +9,103 @@ export async function begin(p) {
 	await p.until('window.fcop?.video()', 90_000);
 }
 
-/** The movies before the menu: until none has played for a while. */
+/** The movies before the menu, each ended with Space, until the menu is up: the game says so
+ *  (state -1) and no movie plays, twice in a row. It takes clicks from then on. */
 export async function skipMovies(p) {
-	for (let quiet = 0, end = Date.now() + 60_000; quiet < 6; await p.sleep(500)) {
-		assert(Date.now() < end, 'the movies end');
-		const playing = await p.evaluate('fcop.video()');
-		quiet = playing ? 0 : quiet + 1;
-		// (Space ends a movie)
+	for (let up = 0, end = Date.now() + 90_000; up < 2; await p.sleep(100)) {
+		assert(Date.now() < end, 'the movies end, the menu comes');
+		const [playing, state] = await p.evaluate('[fcop.video(), fcop.state()]');
+		up = !playing && state === -1 ? up + 1 : 0;
 		if (playing) await p.key('Space', 32, ' ');
 	}
-	// the menu is painted a while after them (a black picture packs small)
-	for (let end = Date.now() + 90_000; (await p.screenshot()).length <= 50_000; await p.sleep(500)) assert(Date.now() < end, 'the menu is painted');
-	await p.sleep(1000);
+	// and painted (a black picture packs small)
+	for (let end = Date.now() + 90_000; (await p.screenshot()).length <= 50_000; await p.sleep(100)) assert(Date.now() < end, 'the menu is painted');
 }
 
-/** Preferences' drop-down for the frame rate display: opened, and `choice` taken (0 off, 1 top
- *  left, 2 top right, 3 bottom left, 4 bottom right). */
-export async function chooseFps(p, choice) {
-	await p.click(FPS_LIST.x, FPS_LIST.y);
-	await p.sleep(500);
-	await p.click(FPS_LIST.x, FPS_LIST.first + FPS_LIST.row * choice);
-	await p.sleep(500);
+/** A part of a check, named in what it says when it fails; the check ends there. */
+export async function part(name, check) {
+	try {
+		await check();
+	} catch (error) {
+		error.message = `${name}: ${error.message}`;
+		throw error;
+	}
 }
-const FPS_LIST = { x: 453, y: 335, first: 350, row: 11 };
+
+/** Preferences opened from the main menu and closed with Escape: the menu takes the mouse and
+ *  the keys. */
+export async function openAndClose(p) {
+	await p.click(158, 244); // "Preferences"
+	await p.until('fcop.dialog()', 10_000);
+	await p.key('Escape', 27);
+	await p.until('!fcop.dialog()', 10_000);
+}
+
+// Controls of the game's dialogs by their ids, not by where they are: the dialog's template
+// (101 the Video screen, 113 Keyboard and Gamepad, 152 Audio, 163 Load/Save, 166 the pause menu)
+// and the control's.
+const box = async (p, dialog, id) => {
+	const r = await p.evaluate(`Array.from(fcop.controlBox(${dialog}, ${id}))`);
+	assert.equal(r.length, 4, `dialog ${dialog} shows control ${id}`);
+	return r;
+};
+/** A control's middle, in the menu's 640x480. */
+export const spot = async (p, dialog, id) => {
+	const [x0, y0, x1, y1] = await box(p, dialog, id);
+	return [(x0 + x1) / 2, (y0 + y1) / 2];
+};
+/** A click on it. */
+export const press = async (p, dialog, id) => p.click(...(await spot(p, dialog, id)));
+/** A click on row `k` of its open drop-down list (11 a row, below the box). */
+export const pick = async (p, dialog, id, k) => {
+	const [x0, , x1, y1] = await box(p, dialog, id);
+	await p.click((x0 + x1) / 2, y1 + 7 + 11 * k);
+};
+/** Its list opened and row `k` taken. */
+export const choose = async (p, dialog, id, k) => {
+	await press(p, dialog, id);
+	await p.sleep(600);
+	await pick(p, dialog, id, k);
+	await p.sleep(600);
+};
+
+// The main menu's Preferences is a menu of its own, with a button a screen: the button, the
+// screen's dialog and its "Ok".
+export const MENU = 0x7e01;
+export const SCREENS = {
+	video: [0x7e0d, 101, 1001],
+	audio: [0x7ef6, 152, 1104],
+	keyboard: [0x7ef7, 113, 1027],
+	mouse: [0x7ef8, 0x7e02, 1],
+	gamepad: [0x7e0f, 113, 1027],
+};
+/** The pause menu's buttons (dialog 166). */
+export const PAUSED = { resume: 1138, video: 0x7e0d, audio: 1139, keyboard: 1140, mouse: 0x7ef8, gamepad: 0x7e0f, abort: 1137 };
+
+/** A screen of the Preferences menu, from the menu. */
+export async function openScreen(p, name) {
+	const [button, dialog, ok] = SCREENS[name];
+	await press(p, MENU, button);
+	await p.until(`fcop.has(${dialog}, ${ok})`, 10_000);
+	await p.sleep(800);
+}
+/** Preferences in the main menu, and in it the screen `name`, when one is named. */
+export async function preferences(p, name) {
+	await p.click(158, 244); // "Preferences"
+	await p.until(`fcop.has(${MENU}, ${SCREENS.video[0]})`, 10_000);
+	await p.sleep(800);
+	if (name) await openScreen(p, name);
+}
+/** The Preferences menu left by "Back" (a screen's "Ok" or Esc brings back the menu). */
+export async function leave(p) {
+	await p.sleep(800);
+	await press(p, MENU, 2);
+	await p.until('!fcop.dialog()', 10_000);
+}
+
+/** Preferences' drop-down for the frame rate display: `choice` taken (0 off, 1 top left, 2 top
+ *  right, 3 bottom left, 4 bottom right). */
+export const chooseFps = (p, choice) => choose(p, 101, 0x7e21, choice);
 
 /** The white pixels of the frame rate display's text where `corner` (1...4, as above) has it. The
  *  game places it in its canvas's own pixels, which the page may show larger or smaller: 240 x 70
@@ -62,7 +136,7 @@ export async function save(p, name, choose) {
 	await choose();
 	await p.sleep(500);
 	for (const letter of name) await p.key(`Key${letter.toUpperCase()}`, letter.toUpperCase().charCodeAt(0), letter);
-	await p.click(261, 272); // "Ok"
+	await press(p, 163, 1112); // "Ok"
 	await p.sleep(1000);
 	await p.click(320, 262); // "Game Saved Successfully."
 	await p.until('!fcop.dialog()', 10_000);

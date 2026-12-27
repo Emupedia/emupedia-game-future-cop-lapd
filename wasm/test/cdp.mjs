@@ -3,9 +3,9 @@
 // temporary files, removed after. CHROME names the browser, else the usual places are tried.
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 const { ProgramFiles, LOCALAPPDATA } = process.env;
 const PLACES = [
@@ -20,8 +20,47 @@ const PLACES = [
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Where a check's time goes, when FCOP_TIMING names a folder: <folder>/<check>.json, the time of
+// every line that waited a fixed time (sleep), for something (wait), held a key or a button
+// (key, click) or took a picture (shot). The line is the check's own, and the helper's between.
+const TIMING = process.env.FCOP_TIMING;
+const spent = {};
+function timed(kind, run) {
+	if (!TIMING) return run();
+	const where = new Error().stack.split('\n').map((l) => /([\w-]+\.mjs):(\d+)/.exec(l)).filter((m) => m && m[1] !== 'cdp.mjs').slice(0, 2).map((m) => `${m[1]}:${m[2]}`).join(' < ');
+	const from = Date.now();
+	return run().finally(() => {
+		const line = (spent[`${kind} ${where}`] ??= { ms: 0, times: 0 });
+		line.ms += Date.now() - from;
+		line.times++;
+	});
+}
+
+// The browser's pointer lock takes the computer's own mouse even when the browser is hidden (on
+// Windows it moves and holds the real cursor), and its keyboard lock its keys. No check may: every
+// page gets this stand-in before its own code. It behaves as the real one does for the page: the
+// locked element is told, and gets the mouse wherever it is (mouse-safety.mjs checks it).
+const STAND_IN_LOCK = `(() => {
+	let locked = null;
+	const told = () => setTimeout(() => document.dispatchEvent(new Event('pointerlockchange')));
+	Object.defineProperty(Document.prototype, 'pointerLockElement', { configurable: true, get: () => locked });
+	Element.prototype.requestPointerLock = function requestPointerLock() { locked = this; told(); return Promise.resolve(); };
+	Document.prototype.exitPointerLock = function exitPointerLock() { if (locked) { locked = null; told(); } };
+	if (globalThis.Keyboard) Keyboard.prototype.lock = function lock() { return Promise.resolve(); };
+	for (const type of ['mousemove', 'mousedown', 'mouseup']) {
+		addEventListener(type, (e) => {
+			if (!locked || e.target === locked || !e.isTrusted) return;
+			e.stopImmediatePropagation();
+			e.preventDefault();
+			const { clientX, clientY, button, buttons, movementX, movementY } = e;
+			locked.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY, button, buttons, movementX, movementY }));
+		}, true);
+	}
+})()`;
+
 /** `args`: more switches; `log`: called with what the browser writes to its error output. */
 export async function launch({ args: more = [], log: onLog } = {}) {
+	const launched = Date.now();
 	const exe = PLACES.find((p) => p && existsSync(p));
 	if (!exe) throw new Error('no Chrome or Edge found: set CHROME');
 	const temp = await mkdtemp(join(tmpdir(), 'fcop-chrome-'));
@@ -112,6 +151,7 @@ export async function launch({ args: more = [], log: onLog } = {}) {
 		await to('Page.enable');
 		await to('Runtime.enable');
 		await to('Log.enable');
+		await to('Page.addScriptToEvaluateOnNewDocument', { source: STAND_IN_LOCK });
 		if (before) await to('Page.addScriptToEvaluateOnNewDocument', { source: before });
 		const { windowId } = await send('Browser.getWindowForTarget', { targetId });
 		const evaluate = async (expression) => {
@@ -140,33 +180,44 @@ export async function launch({ args: more = [], log: onLog } = {}) {
 			logged,
 			asked,
 			evaluate,
-			until,
-			sleep,
+			until: (expression, ms) => timed('wait', () => until(expression, ms)),
+			sleep: (ms) => timed('sleep', () => sleep(ms)),
 			open: (url) => to('Page.navigate', { url }),
+			/** The tab closed, its memory given back; what it collected stays readable. */
+			close: () => send('Target.closeTarget', { targetId }),
+			/** Any other command of the protocol, to this page. */
+			command: (method, params) => to(method, params),
 			resize: (width, height, scale = 1) => to('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false }),
 			mouseToFrame: (x, y) => mouse('mouseMoved', x, y),
 			/** The pointer moved to (x, y) of the page itself. */
 			hover: (x, y) => to('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }),
 			/** A left click at (x, y) of the page itself, the button held a moment. */
-			async tap(x, y) {
+			tap: (x, y) => timed('click', async () => {
 				await to('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
 				await sleep(100);
 				await to('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
-			},
+			}),
+			/** A right click on a point of the picture. */
+			rightClick: (x, y) => timed('click', async () => {
+				await mouse('mouseMoved', x, y);
+				await mouse('mousePressed', x, y, 'right');
+				await sleep(100);
+				await mouse('mouseReleased', x, y, 'right');
+			}),
 			/** A left click on a point of the picture, the button held a moment. */
-			async click(x, y) {
+			click: (x, y) => timed('click', async () => {
 				await mouse('mouseMoved', x, y);
 				await mouse('mousePressed', x, y, 'left');
 				await sleep(100);
 				await mouse('mouseReleased', x, y, 'left');
-			},
+			}),
 			/** Press and let go of a key, held `ms`: `code` as KeyboardEvent.code, with its Windows key code. */
-			async key(code, windowsVirtualKeyCode, key = code, ms = 100) {
+			key: (code, windowsVirtualKeyCode, key = code, ms = 100) => timed('key', async () => {
 				await to('Input.dispatchKeyEvent', { type: 'keyDown', code, key, windowsVirtualKeyCode });
 				await sleep(ms);
 				await to('Input.dispatchKeyEvent', { type: 'keyUp', code, key, windowsVirtualKeyCode });
-			},
-			screenshot: async () => (await to('Page.captureScreenshot', { format: 'png' })).data,
+			}),
+			screenshot: () => timed('shot', async () => (await to('Page.captureScreenshot', { format: 'png' })).data),
 			minimize: () => send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'minimized' } }),
 			restore: () => send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } }),
 		};
@@ -177,6 +228,10 @@ export async function launch({ args: more = [], log: onLog } = {}) {
 		/** The browser's processes: [{ type, id, cpuTime }]. */
 		processes: async () => (await send('SystemInfo.getProcessInfo')).processInfo,
 		async close() {
+			if (TIMING) {
+				const lines = Object.entries(spent).sort((a, b) => b[1].ms - a[1].ms).map(([line, { ms, times }]) => ({ line, ms, times }));
+				await writeFile(join(TIMING, `${basename(process.argv[1], '.mjs')}.json`), JSON.stringify({ total: Date.now() - launched, lines }, null, '\t'));
+			}
 			await send('Browser.close').catch(() => child.kill());
 			await exited;
 			socket.close();

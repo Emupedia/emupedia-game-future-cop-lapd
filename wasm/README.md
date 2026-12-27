@@ -14,16 +14,18 @@ The port is being built in steps; the design and the plans are in `docs/superpow
 runs in the browser: its movies (Space skips one), the menu with mouse and keyboard, missions, and sound,
 with the data files fetched as the game reads them. The page waits for a click or a key before it starts,
 as browsers let no sound out before one. The menu has its music (each track's mission file fetched when it
-first plays). Preferences choose the renderer too: Software or WebGL2 (the game's 3D renderer), taken at the
-next load. A click on a mission captures the mouse (as the bar's Capture mouse does anywhere; Esc frees it):
-moving it turns you (Preferences and the bar's Mouse controls say how far), and the menus keep a pointer of
+first plays). Preferences is a menu of screens, as the pause menu: Video, Audio, Keyboard, Mouse, Gamepad. Video
+chooses the renderer too: Software or WebGL2 (the game's 3D renderer), which takes
+over as that screen closes. A click on a mission captures the mouse (as the bar's Capture mouse does anywhere; Esc frees it):
+moving it turns you (the Mouse screen and the bar's Mouse controls say how far; "Use Mouse" there and the bar's
+"Steer with" switch the mouse off in missions), and the menus keep a pointer of
 the page's while it is captured (`web/mouse.js`, checked by `test/capture.mjs`). Not yet: gamepads.
 
 Around the game is the [Emupedia Shell](https://github.com/Emupedia/emupedia-shell)'s game bar and settings
 panel, as in the other ports: volume, fullscreen, aspect ratio, screen effects, the game's own volumes and
 frame rate, redefining the keys, How to play, and Saved Data (export, import and forget). The bar's volumes,
-frame rate and keys are the game's own settings, one value with its Preferences. In the browser Preferences
-leave out what a page cannot do (fullscreen, V-Sync, a resolution of its own): the bar has these.
+frame rate and keys are the game's own settings, one value with its Preferences. In the browser the Video screen
+leaves out what a page cannot do (fullscreen, V-Sync, a resolution of its own): the bar has these.
 
 Quit in the menu goes back to the page before the game (it is loaded anew).
 
@@ -87,6 +89,30 @@ It takes the US `FCopLAPD.exe` only, and writes `game.wasm`, `game.json` (table 
 
 ## Testing
 
+One runner for all of it, running only what your changes call for:
+
+```sh
+node wasm/test/run.mjs                 # what the uncommitted changes affect, less what passed already
+node wasm/test/run.mjs --since main    # also what was committed since main
+node wasm/test/run.mjs --list          # only what it would run
+node wasm/test/run.mjs --all           # everything
+node wasm/test/run.mjs menu pause      # those checks
+```
+
+The browser checks are one per area, so a change runs only its own: `menu` (the main menu and its
+screens), `video` (the movies), `mission`, `shell`, `shell-data` and `shell-keys` (the game bar, its Saved
+Data, redefined keys), and so on; each file says what it checks. What they share: `cdp.mjs` (the hidden
+browser), `game.mjs` (the game's menus) and `bar.mjs` (the game bar).
+
+`wasm/test/select.mjs` says which files each test covers (a file no rule knows calls for all of them);
+`node wasm/test/selection.mjs` checks it. The runner takes the cheapest first (node checks, the Rust tests, the
+build when what it is made from changed, the checks of the built site and in the browser, the quickest first),
+never two at once, and stops at the first failure. FCOP_DATA names your game data for the browser checks,
+FCOP_EXE the program for the build. What passed, on which files, and how long it took are kept in
+`wasm/build/test-state.json`; `FCOP_TIMING=<folder>` also writes where each browser check's time goes.
+
+The Rust tests by themselves (`translate` is not a default feature: without it the translator's tests are left out):
+
 ```sh
 cargo test --release --features translate                  # every x86 test run as machine code and as WebAssembly
 FCOP_EXE=<FCopLAPD.exe> cargo test --release --features translate --test game -- --ignored   # the whole game, function by function
@@ -94,23 +120,8 @@ cargo test --release --features translate --test depth -- --ignored
 node --no-wasm-tier-up wasm/tools/depth.mjs <target dir>/tmp/depth   # how deep V8 lets the calls nest
 ```
 
-The built site, with the exports the checks use (`node wasm/test/run.mjs [name ...]` runs the browser checks
-one after another, never two at once, and stops at the first failure (`FCOP_KEEP_GOING=1` goes on), and
-`node wasm/test/runner.mjs` checks it with made-up checks):
-
-```sh
-node wasm/build.mjs --test                            # (FCOP_EXE as above)
-node --experimental-wasm-jspi wasm/test/boot.mjs      # loads and calls the translated game
-node --experimental-wasm-jspi wasm/test/threads.mjs   # paused threads; the clock while hidden
-node --experimental-wasm-jspi wasm/test/files.mjs     # fetching, writing and keeping files (made-up data)
-node wasm/test/movies.mjs                             # the movies' copies and serving them (made-up movie, ffmpeg)
-FCOP_DATA=<game folder> node wasm/test/menu.mjs       # the menu, in a hidden, muted Chrome (CHROME names it; ffmpeg)
-FCOP_DATA=<game folder> node wasm/test/saves.mjs      # a saved game and the settings are there on the next visit
-FCOP_DATA=<game folder> node wasm/test/shell.mjs      # the shell's bar and panel around the game
-FCOP_DATA=<game folder> node wasm/test/effects.mjs    # each graphics effect of Advanced Graphics, in a mission
-FCOP_DATA=<game folder> node wasm/test/highlight.mjs  # what the Action button would work on is lit
-node wasm/test/saved-data.mjs                         # export and import, the plain logic (made-up data)
-node wasm/test/game-keys.mjs                          # the bar's keys over the game's bindings (made-up data)
-```
+The built site's checks run one by one too, after `node wasm/build.mjs --test`, as `node wasm/test/<name>.mjs`
+(`boot`, `threads` and `files` with `--experimental-wasm-jspi`): each file says what it checks. `runner.mjs`
+checks the runner with made-up checks; `published.mjs` checks `docs/` after publishing and is not part of a run.
 
 `FCOP_MEASURE=1` makes the native game print, when it quits, how deep its calls nested and how far its heap grew.

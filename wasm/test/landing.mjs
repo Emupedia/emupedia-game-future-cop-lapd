@@ -23,8 +23,9 @@ try {
 	const page = await browser.page();
 	await page.resize(1280, 960);
 	await page.open(url);
-	// (as soon as the page is there, before the game has loaded)
-	await page.until(`document.readyState !== 'loading' && !!document.querySelector('.lp-handle')`, 30_000);
+	// (at the first picture the browser draws of it, before the game has loaded: before that the
+	// stylesheet may still be on its way, and nothing is shown)
+	await page.until(`performance.getEntriesByType('paint').length > 0 && !!document.querySelector('.lp-handle')`, 30_000);
 	const early = await page.evaluate(`[getComputedStyle(document.querySelector('.lp-handle.left')).backgroundImage, getComputedStyle(document.querySelector('.lp-frame')).backgroundImage, document.getElementById('status').textContent]`);
 	assert.match(early[0], /url\("data:image\/png/, 'the handles are there from the start');
 	assert.match(early[1], /url\("data:image\/png/, 'and the plate');

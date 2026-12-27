@@ -10,7 +10,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launch } from './cdp.mjs';
-import { begin, skipMovies } from './game.mjs';
+import { begin, skipMovies, press, spot, preferences } from './game.mjs';
 
 const data = process.env.FCOP_DATA;
 if (!data) {
@@ -38,6 +38,24 @@ try {
 	await page.sleep(500);
 	assert(!(await captured()), 'a click on the menu does not capture the mouse');
 
+	// the Keyboard screen: a box chosen, a mouse button pressed: bound beside its key
+	await preferences(page, 'keyboard');
+	await page.sleep(700);
+	const gun = await spot(page, 113, 0x409); // player 1's "Gun Weapon" box
+	await page.click(...gun);
+	await page.sleep(500);
+	await page.rightClick(...gun);
+	await page.sleep(800);
+	await shot('keyboard');
+	await press(page, 113, 1027); // "Ok"
+	await page.sleep(1000);
+	const kept = (name) => page.evaluate(`atob(localStorage.getItem('fcop-file:FCopLAPD/${name}') ?? '')`);
+	assert.match(await kept('registry.txt'), /MouseButtons = sz:4,4,6,-,-/, 'the right button fires the gun now (and the left one still does)');
+	assert.doesNotMatch(await kept('controls.txt'), /Mouse/, 'the box keeps its key');
+	await page.key('Escape', 27);
+	await page.until('!fcop.dialog()', 10_000);
+	await page.sleep(800);
+
 	// the bar's button does
 	const button = await rect('b-capture');
 	assert(button?.width > 0, 'the bar has Capture mouse');
@@ -53,18 +71,18 @@ try {
 	await page.hover(box.right, box.bottom);
 	await page.hover(box.left, box.top);
 	const scale = Math.min(box.width / 640, box.height / 480);
-	const preferences = [box.left + (box.width - 640 * scale) / 2 + 158 * scale, box.top + (box.height - 480 * scale) / 2 + 244 * scale];
-	await page.hover(...preferences);
+	const there = [box.left + (box.width - 640 * scale) / 2 + 158 * scale, box.top + (box.height - 480 * scale) / 2 + 244 * scale];
+	await page.hover(...there);
 	await page.sleep(500);
 	const drawn = await pointer();
 	assert(drawn, 'a pointer is drawn while the mouse is captured');
-	assert(Math.hypot(drawn[0] - preferences[0], drawn[1] - preferences[1]) < 4, `it is where the mouse was moved: ${drawn} for ${preferences}`);
+	assert(Math.hypot(drawn[0] - there[0], drawn[1] - there[1]) < 4, `it is where the mouse was moved: ${drawn} for ${there}`);
 	await shot('menu');
 	// and a click lands there
-	await page.tap(...preferences);
+	await page.tap(...there);
 	await page.until('fcop.dialog()', 10_000);
 	await page.sleep(800);
-	assert(await page.evaluate('fcop.has(101, 0x7efc)'), 'Preferences has Mouse Turning');
+	assert(await page.evaluate('fcop.has(0x7e01, 0x7ef8)'), 'Preferences has its Mouse screen');
 	await shot('preferences');
 	await page.key('Escape', 27);
 	await page.until('!fcop.dialog()', 10_000);
@@ -72,7 +90,8 @@ try {
 	// let go: no pointer of ours
 	await page.evaluate('document.exitPointerLock()');
 	await page.until('!document.pointerLockElement', 5_000);
-	assert.equal(await pointer(), null, 'the pointer goes with the capture');
+	// (the page hears of it a moment later)
+	await page.until(`document.getElementById('mouse-pointer').hidden`, 5_000);
 
 	// a mission (Precinct Assault starts without a briefing): a click captures, and draws nothing
 	await page.sleep(1500);
@@ -92,16 +111,24 @@ try {
 	// the mouse turns the robot: the way the arrow key does, and as far as it moved
 	const heading = () => page.evaluate('fcop.heading()');
 	const turned = (from, to) => ((to - from + 6144) % 4096) - 2048;
-	let from = await heading();
+	/** The heading once the robot has stopped turning. */
+	const settled = async () => {
+		for (let last = await heading(), k = 0; ; k++) {
+			assert(k < 20, 'the robot stops turning');
+			await page.sleep(300);
+			const now = await heading();
+			if (now === last) return now;
+			last = now;
+		}
+	};
+	let from = await settled();
 	await page.key('ArrowRight', 39, 'ArrowRight', 500);
-	await page.sleep(500);
-	const byKey = turned(from, await heading());
+	const byKey = turned(from, await settled());
 	assert(Math.abs(byKey) > 100, `the arrow key turns: ${byKey}`);
 	const centre = [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
-	from = await heading();
+	from = await settled();
 	for (let k = 1; k <= 6; k++) await page.hover(centre[0] + 50 * k, centre[1]);
-	await page.sleep(500);
-	const byMouse = turned(from, await heading());
+	const byMouse = turned(from, await settled());
 	assert(Math.sign(byMouse) === Math.sign(byKey) && Math.abs(Math.abs(byMouse) - 300) <= 30, `300 to the right turns that far, the arrow's way: ${byMouse}, the arrow ${byKey}`);
 	// the pause menu gives the mouse back
 	await page.key('Escape', 27);
@@ -118,6 +145,50 @@ try {
 	await page.click(320, 240);
 	await page.sleep(800);
 	assert(!(await captured()), 'no capture by a click when that is off');
+
+	// "Use Mouse" off, on the pause menu's Mouse screen: a click captures no mouse, and a captured
+	// one turns nothing
+	await page.evaluate(`document.getElementById('b-autocapture').click()`); // on again
+	await page.sleep(1500);
+	await page.key('Escape', 27);
+	await page.until('fcop.dialog()', 10_000);
+	await page.sleep(800);
+	await press(page, 166, 0x7ef8); // "Mouse"
+	await page.until('fcop.has(0x7e02, 0x7ef9)', 10_000);
+	await page.sleep(800);
+	await shot('mouse');
+	await press(page, 0x7e02, 0x7ef9); // "Use Mouse"
+	await page.sleep(500);
+	await shot('mouse-off');
+	await press(page, 0x7e02, 1); // "Ok"
+	await page.sleep(800);
+	assert.match(await kept('registry.txt'), /UseMouse = dword:00000000/, 'switched off, and kept');
+	await press(page, 166, 1138); // "Resume Game"
+	await page.until('!fcop.dialog()', 10_000);
+	await page.sleep(1500);
+	await page.click(320, 240);
+	await page.sleep(800);
+	assert(!(await captured()), 'a click captures no mouse that is not used');
+	await page.hover(...middle);
+	await page.sleep(500);
+	await page.tap(...middle); // the bar's Capture mouse
+	await page.until('!!document.pointerLockElement', 5_000);
+	from = await settled();
+	for (let k = 1; k <= 6; k++) await page.hover(centre[0] + 50 * k, centre[1]);
+	assert.equal(turned(from, await settled()), 0, 'and the mouse turns nothing');
+	await page.evaluate('document.exitPointerLock()');
+	await page.until('!document.pointerLockElement', 5_000);
+
+	// the bar's "Steer with" is the same switch
+	await page.until(`document.getElementById('control').value === '0'`, 5_000);
+	const row = (text) => page.evaluate(`(() => { const r = [...document.querySelectorAll('#bar-panel .prow')].find((b) => b.textContent.includes(${JSON.stringify(text)})); r?.click(); return !!r; })()`);
+	await page.evaluate(`document.getElementById('b-settings').click()`);
+	for (const text of ['Controls', 'Steer with', 'Mouse']) {
+		await page.sleep(400);
+		assert(await row(text), `the bar's row "${text}"`);
+	}
+	await page.until(`atob(localStorage.getItem('fcop-file:FCopLAPD/registry.txt') ?? '').includes('UseMouse = dword:00000001')`, 10_000);
+	await shot('steer');
 
 	assert.deepEqual(page.errors, [], 'no errors');
 	console.log('capture: ok');

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { launch } from './cdp.mjs';
-import { begin, save, skipMovies, whiteInCorner, chooseFps } from './game.mjs';
+import { begin, save, skipMovies, whiteInCorner, chooseFps, press, preferences, openScreen, leave } from './game.mjs';
 
 const data = process.env.FCOP_DATA;
 if (!data) {
@@ -33,17 +33,12 @@ const kept = (p, name) =>
 	})()`);
 /** The effects' volume in the kept registry. */
 const volume = async (p) => /SfxVolume = dword:([0-9a-f]+)/.exec(await kept(p, 'registry.txt'))?.[1];
-const openPreferences = async (p) => {
-	await p.click(158, 244);
-	await p.until('fcop.dialog()', 10_000);
-};
-/** The Audio screen, `change` done in it, "Ok". */
+/** The Audio screen of the Preferences menu, `change` done in it, "Ok". */
 const audio = async (p, change) => {
-	await p.click(209, 225); // "Audio"
-	await p.sleep(1000);
+	await openScreen(p, 'audio');
 	await change();
 	await p.sleep(500);
-	await p.click(159, 428); // "Ok"
+	await press(p, 152, 1104); // "Ok"
 	await p.sleep(1000);
 };
 
@@ -51,24 +46,24 @@ try {
 	const first = await visit();
 	// Preferences: the frame rate display at the bottom right (a setting of the port's), and the effects louder (a setting the
 	// game itself writes only as it ends, which a page never does)
-	await openPreferences(first);
+	await preferences(first, 'video');
 	await chooseFps(first, 4);
+	await press(first, 101, 1001); // "Ok"
+	await first.sleep(800);
 	await audio(first, () => first.click(491, 101)); // the right end of the effects' volume
 	const louder = await volume(first);
 	assert(louder, 'the volume is kept as the Audio screen closes');
-	await first.click(160, 440); // "Ok"
-	await first.until('!fcop.dialog()', 10_000);
+	await leave(first);
 	await save(first, 'alpha', () => first.click(300, 228)); // the first slot's name
 	assert((await kept(first, 'save.cfg')).includes('alpha'), 'the saved game is kept');
 	await first.open('about:blank');
 
 	const second = await visit();
 	assert((await whiteInCorner(second, 4)) > 100, 'the frame rate display is still at the bottom right');
-	await openPreferences(second);
+	await preferences(second);
 	await audio(second, async () => {});
 	assert.equal(await volume(second), louder, 'the volume was read back');
-	await second.click(441, 440); // "Cancel"
-	await second.until('!fcop.dialog()', 10_000);
+	await leave(second);
 	// into the second slot: the first visit's save is read, so the file still holds it
 	await save(second, 'beta', async () => {
 		await second.click(411, 228); // the list of slots

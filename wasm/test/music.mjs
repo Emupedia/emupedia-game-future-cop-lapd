@@ -10,7 +10,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launch } from './cdp.mjs';
-import { begin, skipMovies } from './game.mjs';
+import { begin, skipMovies, press, preferences } from './game.mjs';
 
 const data = process.env.FCOP_DATA;
 if (!data) {
@@ -39,11 +39,8 @@ try {
 	const missions = await page.evaluate(`performance.getEntriesByType('resource').map((e) => new URL(e.name).pathname).filter((p) => /missions\\/[^./]+$/i.test(p) && !/(GlblData|M2C)$/.test(p))`);
 	assert(missions.length <= 1, `only the playing track's mission is fetched (${missions.join(' ')})`);
 
-	await page.click(158, 244); // "Preferences"
-	await page.until('fcop.dialog()', 10_000);
-	await page.sleep(800);
-	await page.click(209, 225); // "Audio"
-	await page.sleep(1500);
+	await preferences(page, 'audio');
+	await page.sleep(700);
 	if (process.env.SHOTS) await writeFile(join(process.env.SHOTS, 'music-audio.png'), Buffer.from(await page.screenshot(), 'base64'));
 	assert(await page.evaluate(`fcop.has(${AUDIO}, ${FIRST_TRACK})`), 'the Audio screen lists the tracks');
 	assert(await page.evaluate(`fcop.has(${AUDIO}, ${FIRST_TRACK + 10})`), 'all eleven of them');
