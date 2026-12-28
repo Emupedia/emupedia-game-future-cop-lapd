@@ -27,11 +27,14 @@ export function mouse(canvas, game, cursor) {
 	function draw() {
 		pointer.hidden = !captured() || cursor.hidden();
 		if (pointer.hidden) return;
-		// (beside the canvas, which fills the shell's frame)
+		// (beside the canvas, in the shell's frame: the canvas may take only a part of it, at an
+		// Aspect ratio with bars at its sides)
 		if (pointer.parentElement !== canvas.parentElement) canvas.parentElement.append(pointer);
-		pointer.style.left = `${(at[0] / canvas.width) * 100}%`;
-		pointer.style.top = `${(at[1] / canvas.height) * 100}%`;
+		pointer.style.left = `${canvas.offsetLeft + (within(at[0], canvas.width) / canvas.width) * canvas.offsetWidth}px`;
+		pointer.style.top = `${canvas.offsetTop + (within(at[1], canvas.height) / canvas.height) * canvas.offsetHeight}px`;
 	}
+	// (and again when the canvas's size changes under a mouse that rests)
+	new ResizeObserver(() => at && draw()).observe(canvas);
 
 	/** Where the mouse is after `event`, told to the game. */
 	function follow(event) {
