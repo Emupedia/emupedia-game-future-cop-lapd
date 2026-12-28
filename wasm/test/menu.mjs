@@ -82,6 +82,40 @@ try {
 		await page.resize(1280, 960);
 	});
 
+	await part('the screens’ words', async () => {
+		// one width of letter and one spacing everywhere: what is said must fit its place as it is
+		await page.resize(1280, 960);
+		await preferences(page);
+		const crowded = [];
+		const note = async (name) => {
+			await page.sleep(500);
+			const found = await page.evaluate('fcop.crowded()');
+			if (found) crowded.push(`${name}: ${found}`);
+		};
+		await note('preferences');
+		for (const name of Object.keys(SCREENS)) {
+			await openScreen(page, name);
+			await note(name);
+			if (name === 'video') {
+				await press(page, 101, 0x7e13); // "Advanced Graphics..."
+				await note('advanced graphics');
+				await page.key('Escape', 27);
+				await page.sleep(800);
+			}
+			await page.key('Escape', 27);
+			await page.sleep(800);
+		}
+		await leave(page);
+		for (const [name, y] of [['load', 77], ['save', 107]]) {
+			await page.click(158, y);
+			await page.until('fcop.dialog()', 10_000);
+			await note(name);
+			await page.key('Escape', 27);
+			await page.until('!fcop.dialog()', 10_000);
+		}
+		assert.deepEqual(crowded, [], 'every word fits its place');
+	});
+
 	await part('sound', async () => {
 		// sound goes out once the page has been clicked (the browser holds it back until then)
 		const heard = await page.evaluate('fcop.audio()');

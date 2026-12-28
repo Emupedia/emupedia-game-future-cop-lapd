@@ -93,6 +93,37 @@ try {
 	// (the page hears of it a moment later)
 	await page.until(`document.getElementById('mouse-pointer').hidden`, 5_000);
 
+	// a shape of picture chosen (the bar's Aspect ratio: 4:3 in a wide window, bars at the sides):
+	// the pointer is still drawn where the game has the mouse
+	const shapes = async (clicks) => {
+		for (let k = 0; k < clicks; k++) {
+			await page.evaluate(`document.getElementById('b-aspect').click()`);
+			await page.sleep(500);
+		}
+	};
+	await page.resize(1600, 900);
+	await page.sleep(800);
+	await shapes(1); // from "Stretch to fill" to 4:3
+	const boxed = await rect('game');
+	assert(boxed.left > 100, `the picture has bars at its sides: ${boxed.left}`);
+	const again = await rect('b-capture');
+	await page.hover((again.left + again.right) / 2, (again.top + again.bottom) / 2);
+	await page.sleep(500);
+	await page.tap((again.left + again.right) / 2, (again.top + again.bottom) / 2);
+	await page.until('!!document.pointerLockElement', 5_000);
+	await page.hover(boxed.right, boxed.bottom);
+	await page.hover(boxed.left, boxed.top);
+	const to = [boxed.left + (158 * boxed.width) / 640, boxed.top + (244 * boxed.height) / 480];
+	await page.hover(...to);
+	await page.sleep(500);
+	const shown = await pointer();
+	await shot('bars');
+	assert(shown && Math.hypot(shown[0] - to[0], shown[1] - to[1]) < 4, `with bars at the sides the pointer is drawn where the mouse is: ${shown} for ${to}`);
+	await page.evaluate('document.exitPointerLock()');
+	await page.until('!document.pointerLockElement', 5_000);
+	await shapes(4); // back to "Stretch to fill"
+	await page.resize(1280, 960);
+
 	// a mission (Precinct Assault starts without a briefing): a click captures, and draws nothing
 	await page.sleep(1500);
 	await page.click(506, 47);

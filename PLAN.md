@@ -962,9 +962,9 @@ Open:
 - [x] The pause menu's "Abort Game" reads "Quit Mission", 2026-12-27.
 - [x] The renderer picked on the bar takes over while a mission is played, both ways
       (`platform/shell.rs`, `wasm/test/renderer.mjs`), 2026-12-27.
-- [x] The main menu's buttons turn gold under the mouse, as the dialogs' do, and the dialogs'
-      lettering looks like the main menu's (shapes, spacing, colours), drawn at the window's own
-      pixels so that no row is doubled (the pictures stay sharp pixels), 2026-12-28.
+- [x] The main menu's buttons turn gold under the mouse, as the dialogs' do, 2026-12-28.
+- [x] The dialogs' lettering is the menu's own compact one (Orbitron laid over its pictures),
+      one width and spacing everywhere, pixelated as the art, no doubled rows, 2026-12-28.
 - [x] Faster drawing, step 1 (`wasm/docs/superpowers/specs/2026-12-28-faster-drawing-design.md`):
       in the browser the wait for the next picture is the page's own frame, nothing spun, and the
       clock read less. A WebGL 2 mission: the page 27% -> 21% busy (15% for 17% at the original

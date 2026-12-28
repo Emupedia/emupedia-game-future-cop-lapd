@@ -1164,6 +1164,11 @@ pub fn drawn_scale() -> f32 {
     stack().scale
 }
 
+/// For the checks: what the dialogs drawn last say that does not fit its place.
+pub fn crowded() -> Vec<String> {
+    skinned::CROWDED.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// Whether any dialog is open.
 pub fn any_open() -> bool {
     !stack().dialogs.is_empty()

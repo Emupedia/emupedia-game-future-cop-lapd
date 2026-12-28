@@ -183,6 +183,11 @@ pub fn sw_walks() -> Vec<u32> {
 }
 
 #[wasm_bindgen]
+pub fn dialog_crowded() -> String {
+    platform::dialog::crowded().join("; ")
+}
+
+#[wasm_bindgen]
 pub fn dialog_scale() -> f32 {
     platform::dialog::drawn_scale()
 }

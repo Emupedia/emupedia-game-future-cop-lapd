@@ -321,7 +321,8 @@ by `wasm/tools/landing-art.mjs`.) `game_files/` is git-ignored.
   action (an older mouse key binding neither) and a click captures nothing; the menus keep the
   mouse. In the browser Capture mouse is the
   shell's button (`options.capture`); the page keeps a pointer of its own for the menus while
-  captured, a click on a mission captures (unless "Capture mouse on click" is off) and a menu that
+  captured (placed over the canvas's own box: an Aspect ratio makes it smaller than the
+  shell's frame), a click on a mission captures (unless "Capture mouse on click" is off) and a menu that
   opens gives a mission's capture back (`wasm/test/capture.mjs`).
   Mouse buttons do actions beside the keys (`mouse.rs` too): REG_SZ `MouseButtons`, one of each
   button (left, right, middle, back, forward) as player * 15 + action or "-", default
@@ -842,12 +843,15 @@ by `wasm/tools/landing-art.mjs`.) `game_files/` is git-ignored.
   `font.rs` (public-domain 8x8 font, set proportionally). Where the menu's art is there, the
   dialogs look like the main menu (`skin.rs` reads it from the player's `febmp.bin` at run time:
   drawn by the nearest pixel as the menu, rounded, framed like the menu's weapon pictures;
-  a count and then 16-bit BMPs, plate 64, button 81/82, arrows 124/125; lettering Orbitron (weight
-  400) via `ab_glyph`, made to look like the main menu's own: capitals 8 menu pixels high,
-  letters 1.15 wide, 3 pixels apart (closer, then narrower, where too wide), its colours
-  (lavender, cream on a lit button, light blue titles), and drawn straight at the window's
-  pixels (`Canvas::dot`), outer stems and flat bars on whole ones (stretched from 640x480 some
-  rows came out doubled); `skinned.rs` draws: plate (the handles stay the main menu's alone), pill buttons gold
+  a count and then 16-bit BMPs, plate 64, button 81/82, arrows 124/125; lettering the menu's own compact one
+  (its weapons' names, "Firing Rate:"): Orbitron (weight 500) laid over it matches it (ignored
+  test `the_letters_coincide_with_the_menus_own`, needs FCOP_DATA): capitals 5.75 menu pixels,
+  foot 0.625 into a row, each letter a little wider (`widening`), always 2 pixels between,
+  words as the game writes them (mixed case). Never squeezed or spread to fit: what does not
+  fit gets more room (`skinned::CROWDED`, checked by `menu.mjs` / `pause.mjs`). Drawn in the
+  menu's 640x480 and stretched with each window pixel's share (`Canvas::lettering`: nearest
+  stretching doubled some rows). Grey as the weapons' words, lavender on buttons, cream lit,
+  light blue titles); `skinned.rs` draws: plate (the handles stay the main menu's alone), pill buttons gold
   when pointed at or chosen by pad, dark fields). The game's "3DFX Options" group is titled
   "Video Preferences"; the browser offers the renderer too (Software, or WebGL2 = `Group` 3Dfx),
   from the main menu, a paused mission and the bar (`shell_renderer`, applied while nothing is

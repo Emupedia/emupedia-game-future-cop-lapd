@@ -8,9 +8,10 @@ use super::skin::{self, Art, Image};
 use crate::ver::Us;
 use super::{Dialog, Kind, OV_W, ROW};
 
-/// The lettering's colours, the main menu's own: lavender grey, cream on a lit button, and the
-/// light blue of its titles.
-const TEXT: u32 = 0xffa4_a8e4;
+/// The lettering's colours, the main menu's own: the grey of its weapons' words, lavender on its
+/// buttons (cream when lit), and the light blue of its titles.
+const TEXT: u32 = 0xffb8_c0cc;
+const CAPTION: u32 = 0xffa4_a8e4;
 const CREAM: u32 = 0xffcc_b490;
 const HEAD: u32 = 0xff93_bcf6;
 const DIM: u32 = 0xff50_5888;
@@ -38,24 +39,27 @@ impl Canvas {
     }
 }
 
+/// What the dialogs drawn last say that does not fit its place (for the checks).
+pub(super) static CROWDED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
 /// Text in the menu's lettering, centred vertically in `r`: from its left (0), in its middle (1)
-/// or to its right (2); in narrower letters where it would not fit.
+/// or to its right (2). Its letters and the space between them are the same everywhere.
 fn words(cv: &mut Canvas, r: [i32; 4], s: &str, colour: u32, align: u8) {
-    let room = (r[2] - r[0]) as f32;
-    let (squeeze, gap) = skin::fit(s, room);
-    let w = skin::width_at(s, squeeze, gap);
+    let room = r[2] - r[0];
+    let w = skin::width(s);
+    if w > room {
+        CROWDED.lock().unwrap_or_else(|e| e.into_inner()).push(format!("{s} ({w} in {room})"));
+    }
     let x = match align {
-        1 => r[0] as f32 + (room - w) / 2.0,
-        2 => r[2] as f32 - w,
-        _ => r[0] as f32,
+        1 => r[0] + (room - w) / 2,
+        2 => r[2] - w,
+        _ => r[0],
     };
     let keep = cv.clip;
-    cv.clip = [(r[0] - 1).max(keep[0]), (r[1] - 3).max(keep[1]), (r[2] + 1).min(keep[2]), (r[3] + 3).min(keep[3])];
-    skin::draw(s, x, (r[1] + r[3]) as f32 / 2.0, squeeze, gap, cv.scale, |px, py, a| {
-        if a > 0 {
-            cv.dot(px, py, (a as u32) << 24 | colour & 0x00ff_ffff);
-        }
-    });
+    cv.clip = [keep[0], (r[1] - 3).max(keep[1]), keep[2], (r[3] + 3).min(keep[3])];
+    let mut dots = Vec::new();
+    skin::draw(s, x, (r[1] + r[3]) as f32 / 2.0, |px, py, a| dots.push((px, py, a)));
+    cv.lettering(&dots, colour);
     cv.clip = keep;
 }
 
@@ -63,8 +67,7 @@ fn words(cv: &mut Canvas, r: [i32; 4], s: &str, colour: u32, align: u8) {
 /// whole (the next letter takes its place).
 fn typed(cv: &mut Canvas, r: [i32; 4], text: &str, focus: bool, whole: bool, colour: u32) {
     let t = [r[0] + 2, r[1], r[2] - 2, r[3]];
-    let (squeeze, gap) = skin::fit(text, (t[2] - t[0]) as f32);
-    let w = skin::width_at(text, squeeze, gap).ceil() as i32;
+    let w = skin::width(text);
     let y = (r[1] + r[3] - 8) / 2;
     if focus && whole && !text.is_empty() {
         cv.fill([t[0] - 1, y - 1, t[0] + w + 1, y + 10], SELECT);
@@ -126,7 +129,7 @@ fn pill(cv: &mut Canvas, art: &Art, r: [i32; 4], hot: bool) {
 /// A title in its own dark field, as the menu's "CRIME WAR".
 fn heading(cv: &mut Canvas, r: [i32; 4], s: &str) {
     well(cv, r, RIM);
-    words(cv, inset(r, 3), s, TEXT, 1);
+    words(cv, inset(r, 3), s, HEAD, 1);
 }
 
 /// The menu's metal plate over a dialog's place. (Its handles are the main menu's alone.)
@@ -151,13 +154,15 @@ fn control(cv: &mut Canvas, d: &Dialog, art: &Art, k: usize) {
     let lit = hot || d.pad == Some(k);
     let fg = if c.enabled { TEXT } else { DIM };
     let beside = super::extend::drawn_text(d.template, c.id, &c.text);
-    let text = plain(beside.as_deref().unwrap_or(&c.text)).to_uppercase();
+    // (as the game writes it, "Resume Game" as its own pause menu does)
+    let text = plain(beside.as_deref().unwrap_or(&c.text));
     match &c.kind {
         Kind::Push { .. } => {
             pill(cv, art, r, lit);
             // (clear of the round ends and their rim)
             let side = pill_end(r) / 2 + 3;
-            words(cv, [r[0] + side, r[1], r[2] - side, r[3]], &text, if lit { CREAM } else { fg }, 1);
+            let fg = if lit { CREAM } else if c.enabled { CAPTION } else { DIM };
+            words(cv, [r[0] + side, r[1], r[2] - side, r[3]], &text, fg, 1);
         }
         Kind::Check { .. } | Kind::Radio { .. } => {
             let y = (r[1] + r[3] - 11) / 2;
@@ -224,7 +229,7 @@ fn control(cv: &mut Canvas, d: &Dialog, art: &Art, k: usize) {
         }
         Kind::List { items, sel, top } => {
             well(cv, r, BRIGHT_RIM);
-            rows(cv, inset(r, 1), items, *sel, *top, fg, false);
+            rows(cv, inset(r, 1), items, *sel, *top, fg);
         }
         Kind::Combo { items, sel, edit, whole, .. } => {
             let f = c.face();
@@ -239,7 +244,7 @@ fn control(cv: &mut Canvas, d: &Dialog, art: &Art, k: usize) {
                 let w = [f[0] + 2, f[1] + 2, left - 2, f[3] - 2];
                 typed(cv, w, &c.text, d.focus == Some(k), *whole, fg);
             } else {
-                let t = items.get(*sel as usize).map_or(String::new(), |t| t.0.to_uppercase());
+                let t = items.get(*sel as usize).map_or(String::new(), |t| t.0.clone());
                 words(cv, [f[0] + 5, f[1], left - 2, f[3]], &t, fg, 0);
             }
         }
@@ -253,8 +258,8 @@ fn control(cv: &mut Canvas, d: &Dialog, art: &Art, k: usize) {
     }
 }
 
-/// A list's rows from `top`, the chosen one marked; `capitals` unless they are names typed.
-fn rows(cv: &mut Canvas, r: [i32; 4], items: &[(String, u32)], sel: i32, top: i32, fg: u32, capitals: bool) {
+/// A list's rows from `top`, the chosen one marked.
+fn rows(cv: &mut Canvas, r: [i32; 4], items: &[(String, u32)], sel: i32, top: i32, fg: u32) {
     for (n, (t, _)) in items.iter().enumerate().skip(top.max(0) as usize) {
         let y = r[1] + 1 + (n as i32 - top) * ROW;
         if y + ROW > r[3] {
@@ -263,8 +268,7 @@ fn rows(cv: &mut Canvas, r: [i32; 4], items: &[(String, u32)], sel: i32, top: i3
         if n as i32 == sel {
             cv.fill([r[0], y, r[2], y + ROW], SELECT);
         }
-        let shown = if capitals { t.to_uppercase() } else { t.clone() };
-        words(cv, [r[0] + 3, y, r[2] - 2, y + ROW], &shown, fg, 0);
+        words(cv, [r[0] + 3, y, r[2] - 2, y + ROW], t, fg, 0);
     }
 }
 
@@ -300,7 +304,7 @@ pub(super) fn dialog(cv: &mut Canvas, d: &Dialog, art: &Art) {
     let r = d.rect;
     plate(cv, art, r);
     framed(cv, r);
-    let title = plain(&d.title).to_uppercase();
+    let title = plain(&d.title);
     if d.caption {
         heading(cv, [r[0] + 4, r[1] + 2, r[2] - 4, r[1] + 15], &title);
     } else if !title.is_empty() {
@@ -317,10 +321,10 @@ pub(super) fn dialog(cv: &mut Canvas, d: &Dialog, art: &Art) {
     }
     // open drop-down lists go over everything
     for c in &d.controls {
-        if let (Some(list), Kind::Combo { items, sel, top, edit, .. }) = (c.drop_rect(), &c.kind) {
+        if let (Some(list), Kind::Combo { items, sel, top, .. }) = (c.drop_rect(), &c.kind) {
             well(cv, list, BRIGHT_RIM);
             cv.frame(list, BRIGHT_RIM);
-            rows(cv, inset(list, 1), items, *sel, *top, TEXT, !edit);
+            rows(cv, inset(list, 1), items, *sel, *top, TEXT);
         }
     }
 }

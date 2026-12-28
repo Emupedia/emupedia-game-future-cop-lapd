@@ -52,11 +52,19 @@ try {
 	};
 	const has = (dialog, id) => page.evaluate(`fcop.has(${dialog}, ${id})`);
 	/** `name` clicked: the screen it opens, seen by `opened`, and closed again with Escape. */
+	// every word in the pause menu and its screens fits its place
+	const crowded = [];
+	const note = async () => {
+		await page.sleep(500);
+		const found = await page.evaluate('fcop.crowded()');
+		if (found) crowded.push(found);
+	};
 	const opens = async (name, opened) => {
 		await press(page, 166, BUTTON[name]);
 		await page.sleep(1200);
 		await shot(name);
 		assert(await opened(), `${name} opens its screen`);
+		await note();
 		await page.key('Escape', 27);
 		await page.sleep(800);
 	};
@@ -105,6 +113,7 @@ try {
 	await page.sleep(600);
 	await shot('hover');
 	const gold = await count(resume, GOLD);
+	await note();
 	await opens('video', () => has(101, SHOW_FPS));
 	await opens('keyboard', async () => (await has(113, 1027)) && !(await has(113, VIBRATION)));
 	await opens('mouse', async () => (await has(0x7e02, 0x7ef9)) && (await has(0x7e02, 0x7efc)));
@@ -125,6 +134,7 @@ try {
 	await shot('aborted');
 	assert(!(await has(101, SHOW_FPS)) && !(await has(113, 1027)), 'no screen of the pause menu after Quit Mission');
 	assert(heading, 'the menu says that the game is paused');
+	assert.deepEqual(crowded, [], 'every word fits its place');
 	assert.equal(entering, 0, 'no flash going into the pause menu');
 	assert.equal(leaving, 0, 'no flash going back to the game');
 	assert(paused.light > 0.2 && paused.light < 0.65 && paused.alike > 0.75, `behind the menu the game, dimmed (${paused.light.toFixed(2)} of its light, ${paused.alike.toFixed(2)} alike)`);

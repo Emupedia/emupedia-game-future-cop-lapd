@@ -533,6 +533,16 @@ pub fn adjust(template: u32, t: &mut Template) {
                 t.items.push(b);
             }
         }
+        // room for the words at the lettering's one width: the players' titles and the profile
+        // buttons a little wider
+        for i in &mut t.items {
+            match i.id {
+                1025 => i.rect[2] = 58,
+                1154 => (i.rect[0], i.rect[2]) = (335, 58),
+                1135 | 1136 => (i.rect[0], i.rect[2]) = (i.rect[0] - 5, 120),
+                _ => {}
+            }
+        }
         // its bottom 237 met the dialog's (238): a little room below
         t.rect[3] += 3;
     }
@@ -561,7 +571,7 @@ pub fn adjust(template: u32, t: &mut Template) {
         t.rect[3] += y;
         let text = if crate::platform::gamepad::secondary_editing() { "Primary bindings..." } else { "Secondary bindings..." };
         t.items.push(Item { class: Class::Button, id: GAMEPAD_SECONDARY, text: text.into(), style: VISIBLE | TABSTOP, ex_style: 0, rect: [t.rect[2] / 2 - 60, 30, 120, 14] });
-        t.items.push(Item { class: Class::Static, id: u32::MAX, text: "Save changes with OK before switching".into(), style: VISIBLE | 1, ex_style: 0, rect: [t.rect[2] / 2 - 80, 45, 160, 8] });
+        t.items.push(Item { class: Class::Static, id: u32::MAX, text: "Save changes with OK before switching".into(), style: VISIBLE | 1, ex_style: 0, rect: [t.rect[2] / 2 - 95, 45, 190, 8] });
         let width = t.rect[2] * 24 / 100;
         for (index, id) in PLAYER_DEVICES.into_iter().enumerate() {
             let x = if index == 0 { t.rect[2] * 135 / 1000 } else { t.rect[2] * 625 / 1000 };

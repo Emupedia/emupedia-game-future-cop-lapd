@@ -57,6 +57,41 @@ impl Canvas {
         }
     }
 
+    /// The lettering's pixels (the menu's, and how much each is covered) in `colour`, each of the
+    /// window's pixels taking the share of those it shows: the menu's own pixels at any size, none
+    /// a row or column wider than another.
+    pub(super) fn lettering(&mut self, dots: &[(i32, i32, u8)], colour: u32) {
+        let span = |v: fn(&(i32, i32, u8)) -> i32| Some((dots.iter().map(v).min()?, dots.iter().map(v).max()?));
+        let (Some((x0, x1)), Some((y0, y1))) = (span(|d| d.0), span(|d| d.1)) else { return };
+        let (w, h) = (x1 - x0 + 1, y1 - y0 + 1);
+        let mut cover = vec![0u8; (w * h) as usize];
+        for &(x, y, a) in dots {
+            let at = &mut cover[((y - y0) * w + x - x0) as usize];
+            *at = (*at).max(a);
+        }
+        let s = self.scale;
+        // the menu's pixels a window's pixel shows (across or down), and its share of each
+        let shown = |p: i32| {
+            let (from, to) = (p as f32 / s, (p + 1) as f32 / s);
+            (from.floor() as i32..to.ceil() as i32).map(move |v| (v, (to.min(v as f32 + 1.0) - from.max(v as f32)).max(0.0) * s))
+        };
+        let window = |a: i32, b: i32| (a as f32 * s).floor() as i32..((b + 1) as f32 * s).ceil() as i32;
+        for py in window(y0, y1) {
+            for px in window(x0, x1) {
+                let mut a = 0.0;
+                for (y, down) in shown(py).filter(|&(y, _)| (y0..=y1).contains(&y)) {
+                    for (x, across) in shown(px).filter(|&(x, _)| (x0..=x1).contains(&x)) {
+                        a += cover[((y - y0) * w + x - x0) as usize] as f32 * across * down;
+                    }
+                }
+                let a = a.round().min(255.0) as u32;
+                if a > 0 {
+                    self.dot(px, py, a << 24 | colour & 0x00ff_ffff);
+                }
+            }
+        }
+    }
+
     /// One of the window's pixels.
     pub(super) fn dot(&mut self, x: i32, y: i32, c: u32) {
         let k = self.clip;
@@ -436,6 +471,7 @@ pub(super) fn modern_preview() -> bool {
 /// `scale` of the window's pixels to one of its own.
 pub fn render(dialogs: &[Dialog], scale: f32) -> (Vec<u32>, u32, u32) {
     let mut cv = Canvas::new(scale);
+    super::skinned::CROWDED.lock().unwrap_or_else(|e| e.into_inner()).clear();
     if super::skin::art().is_some() && !modern_preview() && super::skinned::over_menu() {
         super::skinned::shade(&mut cv);
     }
@@ -490,6 +526,23 @@ mod tests {
         let inside = |v: i32, p: i32| ((p as f32 + 0.5) / 2.1) as i32 == v;
         assert!(!lit.is_empty() && lit.iter().all(|&(x, y)| inside(3, x) && inside(5, y)), "{lit:?}");
         assert_eq!(lit.len(), (0..cv.w).filter(|&x| inside(3, x)).count() * (0..cv.h).filter(|&y| inside(5, y)).count());
+    }
+
+    #[test]
+    fn a_row_of_the_lettering_is_as_thick_wherever_it_is() {
+        // at 2.1 window pixels to one of the menu's, stretched by the nearest pixel a row would be
+        // 2 pixels thick in one place and 3 in another
+        for y in 100..130 {
+            let mut cv = Canvas::new(2.1);
+            cv.lettering(&[(50, y, 255), (51, y, 255)], 0x00ff_ffff);
+            let column = 107;
+            let thick: f32 = (0..cv.h).map(|py| (cv.px[(py * cv.w + column) as usize] >> 24) as f32 / 255.0).sum();
+            assert!((thick - 2.1).abs() < 0.05, "row {y}: {thick} pixels thick");
+        }
+        // and at the menu's own size it is the menu's pixel
+        let mut cv = Canvas::new(1.0);
+        cv.lettering(&[(5, 7, 128)], 0x00ff_ffff);
+        assert_eq!(cv.px[(7 * cv.w + 5) as usize] >> 24, 128);
     }
 
     #[test]

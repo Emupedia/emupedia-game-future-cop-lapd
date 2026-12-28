@@ -101,215 +101,105 @@ pub fn art() -> Option<&'static Art> {
     ART.get()?.as_ref()
 }
 
-/// Orbitron (open licence, launcher/assets/OFL.txt), its strokes as thin as the main menu's.
+/// The lettering is the menu's own compact one (its weapons' names, "Firing Rate:"), made with
+/// Orbitron (open licence, launcher/assets/OFL.txt) laid over it: its letters are the menu's at
+/// this weight, capitals this high with their foot this far into a row, each a little wider
+/// (`widening`), always the same pixels between them. All in the menu's 640x480, smoothed at the
+/// edges as the art is, and stretched with it.
 fn font() -> &'static FontRef<'static> {
     static FONT: OnceLock<FontRef<'static>> = OnceLock::new();
     FONT.get_or_init(|| {
         let mut font = FontRef::try_from_slice(include_bytes!("../../../launcher/assets/Orbitron.ttf")).expect("Orbitron");
-        font.set_variation(b"wght", 400.0);
+        font.set_variation(b"wght", 500.0);
         font
     })
 }
 
-/// The lettering's capitals in the menu's pixels, as the main menu's.
-const CAP: f32 = 8.0;
-/// The main menu's letters are wider than Orbitron's, by this.
-pub const STRETCH: f32 = 1.15;
-/// The narrowest a letter is drawn where its text is too wide, of Orbitron's own width.
-const NARROWEST: f32 = 0.65;
-/// The blank pixels between letters: apart as the main menu's, and where room is short closer.
-pub const GAP: i32 = 3;
+const CAP: f32 = 5.75;
+const FOOT: f32 = 0.625;
+/// The blank pixels between letters, and a space's own (with the gaps at its sides, 7 between
+/// words).
+const GAP: i32 = 2;
+const SPACE: i32 = 3;
 
-/// A letter's ink in the font's units: its left edge, its top (up from the line) and its width.
-/// A space has none.
-fn ink(c: char) -> Option<(f32, f32, f32)> {
-    let bounds = font().outline(font().glyph_id(c))?.bounds;
-    Some((bounds.min.x, bounds.min.y.max(bounds.max.y), bounds.max.x - bounds.min.x))
-}
-
-/// A capital's height in the font's units.
-fn cap_units() -> f32 {
-    static CAPITAL: OnceLock<f32> = OnceLock::new();
-    *CAPITAL.get_or_init(|| ink('H').map_or(720.0, |h| h.1))
-}
-
-/// The width of `c` in the menu's pixels, `squeeze` of its own.
-fn letter_width(c: char, squeeze: f32) -> f32 {
-    let units = ink(c).map_or_else(|| font().h_advance_unscaled(font().glyph_id(c)), |i| i.2);
-    units * CAP / cap_units() * squeeze
-}
-
-/// The width of `s` in the menu's pixels, its letters `squeeze` of their own width, `gap` apart.
-pub fn width_at(s: &str, squeeze: f32, gap: i32) -> f32 {
-    let advance: f32 = s.chars().map(|c| letter_width(c, squeeze) + gap as f32).sum();
-    (advance - gap as f32).max(0.0)
-}
-
-/// The width of `s` in the lettering's own spacing.
-#[cfg(test)]
-fn width(s: &str, squeeze: f32) -> f32 {
-    width_at(s, squeeze, GAP)
-}
-
-/// How `s` is drawn to go into `room` pixels: the letters' width of their own, and the pixels
-/// between them. They move together before they get narrower; their height stays.
-pub fn fit(s: &str, room: f32) -> (f32, i32) {
-    for gap in (1..=GAP).rev() {
-        if width_at(s, STRETCH, gap) <= room {
-            return (STRETCH, gap);
-        }
+/// How much wider the menu's letter is than Orbitron's.
+fn widening(c: char) -> f32 {
+    match c {
+        'M' => 1.55,
+        'D' | 'm' | 't' => 1.3,
+        'C' | 'G' => 1.25,
+        'L' | 'c' | 'k' => 1.0,
+        'V' | 'l' | 'v' => 0.95,
+        'W' | 'w' => 1.05,
+        'a' | 'e' | 'g' | 'h' => 1.1,
+        '-' => 0.9,
+        _ if c.is_uppercase() || c.is_ascii_digit() => 1.2,
+        _ => 1.15,
     }
-    let mut squeeze = STRETCH;
-    while squeeze > NARROWEST && width_at(s, squeeze, 1) > room {
-        squeeze = (squeeze - 0.05).max(NARROWEST);
-    }
-    (squeeze, 1)
 }
 
-/// A letter drawn at the window's pixels, from its ink's left edge on the line: where its pixels
-/// are and how much of each it covers.
+/// A letter in the menu's pixels: its width, and each pixel it covers, from its left edge and the
+/// row its foot is in.
 struct Glyph {
+    w: i32,
     pixels: Vec<(i32, i32, u8)>,
 }
 
-/// The cover at and above which a pixel is full, and at and below which it is not there: what is
-/// between is shaded.
-const FULL: f32 = 0.85;
-const NONE: f32 = 0.1;
-
-/// `c` with its ink `wide` window pixels wide and capitals `high`: its upright strokes and flat
-/// bars at its edges then fall on whole pixels.
-fn rasterize(c: char, wide: i32, high: i32) -> Glyph {
-    let Some((left, _, units)) = ink(c) else { return Glyph { pixels: Vec::new() } };
-    let (fx, fy) = (wide as f32 / units, high as f32 / cap_units());
-    // (ab_glyph's scale is by the font's whole height)
+fn rasterize(c: char) -> Glyph {
+    let id = font().glyph_id(c);
+    let Some(bounds) = font().outline(id).map(|o| o.bounds) else {
+        return Glyph { w: SPACE, pixels: Vec::new() };
+    };
+    let capital = font().outline(font().glyph_id('H')).map_or(720.0, |h| (h.bounds.max.y - h.bounds.min.y).abs());
+    let (units, unit) = (bounds.max.x - bounds.min.x, CAP / capital);
+    // (a whole number of pixels wide: each letter is the same wherever it stands)
+    let w = (units * unit * widening(c)).round().max(1.0);
     let em = font().height_unscaled();
+    let (fx, fy) = (w / units, unit);
     let scale = PxScale { x: fx * em, y: fy * em };
     let mut pixels = Vec::new();
-    if let Some(outline) = font().outline_glyph(font().glyph_id(c).with_scale_and_position(scale, point(-left * fx, 0.0))) {
+    if let Some(outline) = font().outline_glyph(id.with_scale_and_position(scale, point(-bounds.min.x * fx, FOOT))) {
         let at = outline.px_bounds();
         outline.draw(|dx, dy, covered| {
-            let a = (((covered - NONE) / (FULL - NONE)).clamp(0.0, 1.0) * 255.0).round() as u8;
-            if a >= 32 {
+            // (the art's edges are a little lighter than the cover)
+            let a = (covered.clamp(0.0, 1.0).powf(1.2) * 255.0).round() as u8;
+            if a >= 16 {
                 pixels.push((at.min.x as i32 + dx as i32, at.min.y as i32 + dy as i32, a));
             }
         });
     }
-    // (round capitals and digits reach a little past the others: a faint row more on them)
-    if (c.is_ascii_uppercase() && !matches!(c, 'Q' | 'J')) || c.is_ascii_digit() {
-        pixels.retain(|&(_, y, _)| y >= -high && y < 0);
-    }
-    Glyph { pixels }
+    Glyph { w: w as i32, pixels }
 }
 
-/// `rasterize`, once for a letter and size.
-fn glyph(c: char, wide: i32, high: i32) -> Arc<Glyph> {
-    static MADE: OnceLock<Mutex<HashMap<(char, i32, i32), Arc<Glyph>>>> = OnceLock::new();
+/// `rasterize`, once for a letter.
+fn glyph(c: char) -> Arc<Glyph> {
+    static MADE: OnceLock<Mutex<HashMap<char, Arc<Glyph>>>> = OnceLock::new();
     let mut made = MADE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
-    made.entry((c, wide, high)).or_insert_with(|| Arc::new(rasterize(c, wide, high))).clone()
+    made.entry(c).or_insert_with(|| Arc::new(rasterize(c))).clone()
 }
 
-/// Draws `s` from `x` on with its capitals centred on `y` (the menu's pixels), straight at the
-/// window's pixels, `scale` of them to one of the menu's, so that no stroke is thicker in one place
-/// than in another: `put` gets each of those pixels and how much of it the letter covers.
-pub fn draw(s: &str, x: f32, y: f32, squeeze: f32, gap: i32, scale: f32, mut put: impl FnMut(i32, i32, u8)) {
-    let high = (CAP * scale).round().max(1.0) as i32;
-    let line = ((y + CAP / 2.0) * scale).round() as i32;
+/// The width of `s` in the menu's pixels.
+pub fn width(s: &str) -> i32 {
+    let advance: i32 = s.chars().map(|c| glyph(c).w + GAP).sum();
+    (advance - GAP).max(0)
+}
+
+/// Draws `s` from `x` on with its capitals centred on `y`: `put` gets each pixel of the menu's
+/// and how much of it the letter covers.
+pub fn draw(s: &str, x: i32, y: f32, mut put: impl FnMut(i32, i32, u8)) {
+    let row = (y + CAP / 2.0 - FOOT).round() as i32;
     let mut pen = x;
     for c in s.chars() {
-        let wide = letter_width(c, squeeze);
-        let left = (pen * scale).round() as i32;
-        for &(dx, dy, a) in &glyph(c, (wide * scale).round().max(1.0) as i32, high).pixels {
-            put(left + dx, line + dy, a);
+        let glyph = glyph(c);
+        for &(dx, dy, a) in &glyph.pixels {
+            put(pen + dx, row + dy, a);
         }
-        pen += wide + gap as f32;
+        pen += glyph.w + GAP;
     }
 }
 
 #[cfg(test)]
 mod tests {
-    /// The pixels of `s` drawn at 8, the menu's size for labels, and how much each is covered.
-    fn pixels(s: &str) -> Vec<(i32, i32, u8)> {
-        let mut all = Vec::new();
-        draw(s, 0.0, 10.0, 1.0, GAP, 1.0, |x, y, a| {
-            if a > 0 {
-                all.push((x, y, a))
-            }
-        });
-        all
-    }
-
-    #[test]
-    fn the_lettering_is_smoothed_as_the_menus() {
-        // shaded edges, as the main menu's own lettering has, and strokes that stay full
-        let all = pixels("GAMMA (BRIGHTNESS) 16X");
-        let soft = all.iter().filter(|p| p.2 != 255).count();
-        let full = all.len() - soft;
-        assert!(soft > all.len() / 10, "{} pixels, {soft} of them shaded", all.len());
-        assert!(full > all.len() / 2, "{} pixels, {full} of them full", all.len());
-        // no haze: what is nearly not there is not there
-        assert!(all.iter().all(|p| p.2 >= 32), "{:?}", all.iter().map(|p| p.2).min());
-    }
-
-    #[test]
-    fn letters_are_as_wide_and_apart_as_the_main_menus() {
-        // "NEW GAME" on the main menu's button is 95 pixels wide
-        let wide = width("NEW GAME", STRETCH);
-        assert!((90.0..=100.0).contains(&wide), "{wide}");
-        assert!((width("HH", STRETCH) - 2.0 * width("H", STRETCH) - 3.0).abs() < 0.01);
-        // a text too wide for that moves its letters together before it narrows them
-        let roomy = width("PLAYSTATION", STRETCH);
-        let (squeeze, gap) = fit("PLAYSTATION", roomy - 5.0);
-        assert_eq!((squeeze, gap), (STRETCH, 2));
-        assert!(width_at("PLAYSTATION", squeeze, gap) <= roomy - 5.0);
-    }
-
-    #[test]
-    fn bars_are_as_thick_wherever_a_word_stands() {
-        // at 2.1 window pixels to one of the menu's: stretched from its 640x480 a bar would be 2
-        // pixels thick in one place and 3 in another
-        let middle = (width("E", STRETCH) * 2.1 / 2.0) as i32;
-        let mut bars: Vec<f32> = Vec::new();
-        for y in 10..30 {
-            let mut column = std::collections::BTreeMap::new();
-            draw("E", 0.0, y as f32, STRETCH, GAP, 2.1, |px, py, a| {
-                if px == middle {
-                    column.insert(py, a as f32 / 255.0);
-                }
-            });
-            let mut last = None;
-            for (row, a) in column {
-                if last != Some(row - 1) {
-                    bars.push(0.0);
-                }
-                *bars.last_mut().unwrap() += a;
-                last = Some(row);
-            }
-        }
-        assert_eq!(bars.len(), 60, "three bars each: {bars:?}");
-        let (thin, thick) = bars.iter().fold((f32::MAX, 0.0f32), |(a, b), &v| (a.min(v), b.max(v)));
-        assert!(thick - thin < 0.5, "bars of {thin} to {thick} pixels");
-    }
-
-    #[test]
-    fn letters_keep_a_blank_column_and_one_height() {
-        // letter by letter: each starts right of the last one's end, with a column between
-        // (a shaded edge may reach into it, a stroke not)
-        let width_of = |s: &str| pixels(s).iter().filter(|p| p.2 >= 128).map(|p| p.0).max().unwrap() + 1;
-        for (s, first) in [("PI", "P"), ("IS", "I"), ("NI", "N")] {
-            let gap = width_of(first);
-            assert!(pixels(s).iter().all(|p| p.0 != gap || p.2 < 128), "{s}: column {gap} is empty");
-        }
-        // a round capital is no taller than a square one (an O with a row below reads as a Q)
-        let rows = |s: &str| {
-            let all = pixels(s);
-            (all.iter().map(|p| p.1).min().unwrap(), all.iter().map(|p| p.1).max().unwrap())
-        };
-        for round in ["O", "S", "C", "G", "0", "6"] {
-            assert_eq!(rows(round), rows("H"), "{round}");
-        }
-    }
-
     use super::*;
 
     /// A 16-bit BMP of w x h pixels, `px` top row first (stored bottom row first).
@@ -335,6 +225,76 @@ mod tests {
         b
     }
 
+    /// Our letters laid over the menu's own, on its pictures of the weapons: run with the player's
+    /// files (`FCOP_DATA=... cargo test --lib skin:: -- --include-ignored`).
+    #[test]
+    #[ignore]
+    fn the_letters_coincide_with_the_menus_own() {
+        let dir = std::path::PathBuf::from(std::env::var("FCOP_DATA").expect("FCOP_DATA: the game's files"));
+        let data = std::fs::read(dir.join("FCopLAPD").join("febmp.bin")).expect("febmp.bin");
+        let all = files(&data);
+        let lum = |p: u32| (3 * ((p >> 16) & 255) + 6 * ((p >> 8) & 255) + (p & 255)) as f32 / 10.0;
+        // (picture, line, what it says; "Riot Shield"'s is drawn half a row higher than the rest)
+        let lines = [
+            (124, 0, "Shockwave Generator"), (124, 1, "Firing Rate:"), (124, 2, "Damage:"), (75, 0, "Powered Mini-Gun"),
+            (79, 0, "Mortar Launcher"), (14, 0, "Concussion Beam"), (40, 0, "Hell Fire 2000"), (57, 0, "Gatling Laser"),
+        ];
+        let (mut worst, mut widths) = (0.0f32, Vec::new());
+        for (id, line, text) in lines {
+            let img = bmp(all[id - 1]).unwrap();
+            let ink_row = |y: i32| (0..74).any(|x| lum(img.px[(y * img.w + x) as usize]) > 45.0);
+            let top = (0..img.h).find(|&y| ink_row(y)).unwrap() - 1 + 12 * line;
+            let (w, h) = (if line == 0 { img.w } else { 74 }, 11);
+            let theirs: Vec<f32> = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).map(|(x, y)| lum(img.px[((top + y).min(img.h - 1) * img.w + x) as usize])).collect();
+            let mut sorted = theirs.clone();
+            sorted.sort_by(f32::total_cmp);
+            let (bg, fg) = (sorted[sorted.len() / 10], sorted[sorted.len() * 995 / 1000]);
+            let theirs: Vec<f32> = theirs.iter().map(|&l| ((l - bg) / (fg - bg)).clamp(0.0, 1.0)).collect();
+            let inked = |x: i32| (0..h).any(|y| theirs[(y * w + x) as usize] > 0.3);
+            let (first, last) = ((0..w).find(|&x| inked(x)).unwrap(), (0..w).rfind(|&x| inked(x)).unwrap());
+            widths.push((text, width(text) as f32, (last - first + 1) as f32));
+            // each letter where it coincides best, one after another
+            let (mut right, mut error, mut ink) = (first, 0.0f32, 0.0f32);
+            for c in text.chars() {
+                if c == ' ' {
+                    right += 4;
+                    continue;
+                }
+                let mut best = (f32::MAX, 0.0, right);
+                for x in right - 2..=right + 2 {
+                    for y in 5..=9 {
+                        let mut ours = vec![0.0f32; (w * h) as usize];
+                        draw(&c.to_string(), x, y as f32, |px, py, a| {
+                            if (0..w).contains(&px) && (0..h).contains(&py) {
+                                ours[(py * w + px) as usize] = a as f32 / 255.0;
+                            }
+                        });
+                        let (mut e, mut n) = (0.0f32, 0.0f32);
+                        for py in 0..h {
+                            for px in (x - 1).max(0)..(x + width(&c.to_string()) + 1).min(w) {
+                                let (a, b) = (theirs[(py * w + px) as usize], ours[(py * w + px) as usize]);
+                                e += (a - b) * (a - b);
+                                n += a * a;
+                            }
+                        }
+                        if n > 0.3 && e / n < best.0 {
+                            best = (e / n, n, x + width(&c.to_string()) + 2);
+                        }
+                    }
+                }
+                error += best.0 * best.1;
+                ink += best.1;
+                right = best.2;
+            }
+            println!("{text:22} {:.3}", error / ink);
+            worst = worst.max(error / ink);
+        }
+        assert!(worst < 0.3, "the letters lie beside the menu's: {worst} of their ink differs");
+        for (text, ours, theirs) in widths {
+            assert!((ours - theirs).abs() <= (theirs * 0.05).max(2.0), "{text}: {ours} wide, the menu's {theirs}");
+        }
+    }
+
     #[test]
     fn pictures_of_febmp() {
         // two pictures, one after another, after their count
@@ -355,54 +315,51 @@ mod tests {
         assert!(parse(&data).is_none());
     }
 
+    /// The pixels of `s` drawn from the left edge, and how much each is covered.
+    fn pixels(s: &str) -> Vec<(i32, i32, u8)> {
+        let mut all = Vec::new();
+        draw(s, 0, 10.0, |x, y, a| all.push((x, y, a)));
+        all.sort();
+        all
+    }
+
     #[test]
-    fn the_lettering_is_as_big_as_the_main_menus() {
-        // the capitals of "NEW GAME" and the others there are 8 pixels high
-        let mut rows = std::collections::BTreeSet::new();
-        draw("H", 0.0, 10.0, 1.0, GAP, 1.0, |_, y, _| {
-            rows.insert(y);
-        });
-        assert_eq!(rows.len(), 8, "{rows:?}");
+    fn every_letter_and_the_space_between_them_are_the_same_everywhere() {
+        let one = glyph('a').w;
+        assert_eq!(width("aaa"), 3 * one + 2 * 2);
+        assert_eq!(width("Select Default Profile"), width("Select") + width("Default") + width("Profile") + 2 * (SPACE + 4));
+        let moved = |k: i32| pixels("a").into_iter().map(|(x, y, a)| (x + k * (one + 2), y, a)).collect::<Vec<_>>();
+        let mut three = [moved(0), moved(1), moved(2)].concat();
+        three.sort();
+        assert_eq!(pixels("aaa"), three);
+    }
+
+    #[test]
+    fn the_lettering_is_the_menus_compact_one() {
+        // capitals five rows and a half, with shaded edges as the art's
+        let h = pixels("H");
+        let full: std::collections::BTreeSet<i32> = h.iter().filter(|p| p.2 > 200).map(|p| p.1).collect();
+        let any: std::collections::BTreeSet<i32> = h.iter().map(|p| p.1).collect();
+        assert!(full.len() == 5 && (6..=7).contains(&any.len()), "{full:?} of {any:?}");
+        assert!(pixels("GAMMA").iter().any(|p| (32..200).contains(&p.2)), "no shade");
     }
 
     #[test]
     fn letters_that_look_alike_stay_apart() {
-        // (by their shades too: a smoothed letter's curve is in them)
-        let shape = |s: &str, squeeze: f32, scale: f32| {
-            let mut all = Vec::new();
-            draw(s, 0.0, 10.0, squeeze, GAP, scale, |x, y, a| all.push((x, y, a / 64)));
-            all.sort();
-            all
-        };
-        for (squeeze, scale) in [(STRETCH, 1.0), (0.8, 1.0), (STRETCH, 2.1), (0.8, 2.1)] {
-            for (a, b) in [("R", "P"), ("Q", "O"), ("3", "7"), ("(", "I"), ("B", "8")] {
-                assert_ne!(shape(a, squeeze, scale), shape(b, squeeze, scale), "{a} and {b} at {squeeze}, {scale}");
-            }
+        for (a, b) in [("R", "P"), ("Q", "O"), ("3", "7"), ("(", "I"), ("B", "8"), ("o", "c"), ("i", "l")] {
+            let shades = |s: &str| pixels(s).into_iter().map(|(x, y, a)| (x, y, a / 64)).collect::<Vec<_>>();
+            assert_ne!(shades(a), shades(b), "{a} and {b}");
         }
     }
 
     #[test]
     fn lettering() {
-        assert!(width("RESUME GAME", 1.0) > width("RESUME", 1.0));
-        // text that fits stays as it is; too wide, its letters are narrower, as high
-        assert_eq!(fit("OK", 200.0), (STRETCH, GAP));
-        let (squeeze, gap) = fit("PLAYSTATION SHADING", 140.0);
-        assert!(squeeze < 1.0 && width_at("PLAYSTATION SHADING", squeeze, gap) <= 140.0, "{squeeze}");
-        let rows = |squeeze: f32| {
-            let mut all = std::collections::BTreeSet::new();
-            draw("HEFT", 0.0, 10.0, squeeze, GAP, 1.0, |_, y, _| {
-                all.insert(y);
-            });
-            all
-        };
-        assert_eq!(rows(squeeze), rows(1.0));
+        assert!(width("Resume Game") > width("Resume"));
         // letters put pixels down, a space none
-        let mut lit = 0;
-        draw("A", 10.0, 10.0, 1.0, GAP, 1.0, |_, _, a| lit += (a > 0) as u32);
-        assert!(lit > 10);
-        draw(" ", 10.0, 10.0, 1.0, GAP, 1.0, |_, _, a| assert_eq!(a, 0));
+        assert!(pixels("A").len() > 10);
+        assert!(pixels(" ").is_empty());
         // the German and French versions' letters are in the font
-        let missing: String = "ÄÖÜÉÈÊÀÂÇÎÏÔÛÙ".chars().filter(|&c| font().glyph_id(c).0 == 0).collect();
+        let missing: String = "ÄÖÜÉÈÊÀÂÇÎÏÔÛÙäöüéèêàâçîïôûùß".chars().filter(|&c| font().glyph_id(c).0 == 0).collect();
         assert_eq!(missing, "");
     }
 }
