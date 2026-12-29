@@ -71,8 +71,16 @@
 	@media (max-width: 620px) {
 		.lp-cabinet { padding: 0; }
 		.lp-handle { display: none; }
-		#status[data-state='ready'] { letter-spacing: .14em; text-indent: .14em; padding: .8em 1.2em; white-space: nowrap; }
+		/* (a lower button, its round ends in proportion: no padding above or below, which would
+		   push the words out of its middle) */
+		#status[data-state='ready'] { height: 46px; line-height: 46px; border-width: 0 31px; border-image-width: 0 31px; letter-spacing: .14em; text-indent: .14em; }
 		.lp-motto { letter-spacing: .2em; text-indent: .2em; }
+	}
+	/* the narrowest phones: less frame around, so that the button holds its words */
+	@media (max-width: 400px) {
+		.lp-frame { padding: 16px 12px; }
+		.lp-screen { padding: 16px 8px; }
+		.lp-keys { padding: 12px 12px 16px; }
 	}
 	@media (max-height: 640px) { .lp-keys, footer { display: none; } .lp-screen { min-height: 130px; } }
 

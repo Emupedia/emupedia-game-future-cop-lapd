@@ -48,6 +48,25 @@ try {
 	await page.sleep(500);
 	await shot('hover');
 	assert.notEqual(await style('#status', 'borderImageSource'), before, 'gold under the mouse');
+	// on phones, upright and on their side: "Click to play" in the middle of its button, clear of the
+	// round ends, and nothing wider than the screen
+	await page.hover(1, 1);
+	const wrong = [];
+	for (const [width, height] of [[320, 568], [360, 800], [390, 844], [535, 978], [620, 900], [844, 390], [1280, 960]]) {
+		await page.resize(width, height);
+		await page.sleep(300);
+		await shot(`${width}x${height}`);
+		const [off, left, right, wider] = await page.evaluate(`(() => {
+			const button = document.getElementById('status'), text = document.createRange();
+			text.selectNodeContents(button);
+			const b = button.getBoundingClientRect(), t = text.getBoundingClientRect(), page = document.getElementById('landing');
+			return [(t.top + t.bottom) / 2 - (b.top + b.bottom) / 2, t.left - b.left, b.right - t.right, page.scrollWidth - page.clientWidth];
+		})()`);
+		if (Math.abs(off) > 2) wrong.push(`${width}x${height}: the text is ${off.toFixed(1)} below the middle`);
+		if (left < 16 || right < 16) wrong.push(`${width}x${height}: the text is ${left.toFixed(0)} and ${right.toFixed(0)} from the button's ends`);
+		if (wider > 0) wrong.push(`${width}x${height}: the page is ${wider} wider than the screen`);
+	}
+	assert.deepEqual(wrong, [], 'the button on small screens');
 	// a later visit has the program from the browser's own keeping, not from the server
 	await page.until(`caches.open('fcop-program-v1').then((c) => c.keys()).then((kept) => kept.length === 1)`, 30_000);
 	await page.open(url);
