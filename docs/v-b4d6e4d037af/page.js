@@ -32,6 +32,17 @@ export function useMemory(m) {
 	memory = m;
 }
 
+// A shader the graphics did not take and the game cannot do without (`gl.rs`).
+let onRefused = (why) => console.error(why);
+
+export function shader_refused(pointer, length) {
+	onRefused(new TextDecoder().decode(new Uint8Array(memory.buffer, pointer >>> 0, length).slice()));
+}
+
+export function whenShaderRefused(handler) {
+	onRefused = handler;
+}
+
 export function movie_play(pointer, length, volume) {
 	movie_stop();
 	const path = new TextDecoder().decode(new Uint8Array(memory.buffer, pointer >>> 0, length).slice());

@@ -61,7 +61,20 @@ async function play() {
 	// the saves and settings of earlier visits, over what the server has
 	for (const [path, bytes] of files.kept()) glue.file_kept(path, bytes);
 	// (the picture kept once shown: the shell's effects, scalers and filler copy it)
-	canvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true });
+	const graphics = canvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true });
+	// (the runtime's words to the page are read out of its memory, from set_canvas on)
+	page.useMemory(ex.memory);
+	// a shader the game cannot do without was not taken. The graphics going can be the cause, and
+	// the card's side may know that some milliseconds before the page does: it is believed only
+	// when they are still there a second later (as the shell does with its own; halt is below)
+	let over = false;
+	page.whenShaderRefused((why) =>
+		setTimeout(() => {
+			if (over || graphics.isContextLost()) return;
+			console.error(why);
+			halt('The game stopped', 'This browser’s graphics did not take one of the game’s shaders. Restart to try again: saved games and settings are kept.');
+		}, 1000),
+	);
 	glue.set_canvas(canvas);
 	// the browser lets sound out only after a click or a key
 	for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, () => glue.resume_audio(), true);
@@ -71,7 +84,6 @@ async function play() {
 	shell.sound.attach(page.sound());
 	page.sound().setVolume(shell.sound.volume);
 	page.sound().setMuted(shell.sound.muted);
-	page.useMemory(ex.memory);
 	page.whenShown(glue.frame_shown);
 	page.whenSound(glue.mix_audio);
 	// Quit goes back to the landing page: the page is loaded anew (the game cannot be started again
@@ -83,33 +95,39 @@ async function play() {
 		if (code === 0) shell.core.reload();
 		else shell.showEnd(`Game ended (exit code ${code})`, '');
 	});
-	// a browser can take a page's graphics away (the computer slept, the graphics driver reset,
-	// too many pages drawing in 3D) and the game cannot make them again: it stops here and says
-	// so, before it draws on what is gone. Restart loads the page afresh; what was saved stays
-	let lost = false;
-	canvas.addEventListener('webglcontextlost', () => {
-		lost = true;
+	// the game cannot go on: it stops here and says why, with Restart, which loads the page
+	// afresh; what was saved stays
+	function halt(title, text) {
+		over = true;
 		scheduler.stop();
 		shell.stop();
 		page.sound().setMuted(true);
+		// (nothing over the message: a movie's player covered it; and a captured mouse could not
+		// click Restart)
+		page.movie_stop();
+		document.exitPointerLock();
 		shell.show();
 		say('');
-		shell.showEnd('Graphics lost', 'The browser took the graphics away from this page, as it can after sleep or a graphics driver reset. Restart to play on: saved games and settings are kept.');
-	});
+		shell.showEnd(title, text);
+	}
+	// a browser can take a page's graphics away (the computer slept, the graphics driver reset,
+	// too many pages drawing in 3D) and the game cannot make them again: it stops before it draws
+	// on what is gone
+	canvas.addEventListener('webglcontextlost', () => halt('Graphics lost', 'The browser took the graphics away from this page, as it can after sleep or a graphics driver reset. Restart to play on: saved games and settings are kept.'));
 	// the screen's rate is the game's where the player chose none. It is measured before the game
 	// starts; a page out of sight shows no pictures, so then it comes when the page is seen
 	const measured = displayHz().then(glue.set_display_hz);
 	await Promise.race([measured, new Promise((done) => setTimeout(done, 1000))]);
 	// (for the checks: only test builds have these)
-	if (glue.smoke) window.fcop = { video: glue.video_shown, frames: glue.frames, dialog: glue.dialog_open, depth: glue.depth_buffer, passes: glue.passes, effect: glue.set_effect, highlights: glue.highlights, place: glue.place, bareSpots: glue.bare_spots, heal: glue.heal, audio: glue.audio_callbacks, peak: glue.audio_peak, blends: glue.animation_blends, level: page.volumeLevel, has: glue.dialog_has, render: glue.render_size, player: glue.player_position, heading: glue.player_heading, state: glue.game_state, swMode: glue.sw_mode, swCounts: glue.sw_counts, swWalks: glue.sw_walks, depthPoints: glue.depth_points, controlBox: glue.dialog_place, controlText: glue.dialog_text, waits: glue.frame_waits, dialogScale: glue.dialog_scale, crowded: glue.dialog_crowded, shell };
+	if (glue.smoke) window.fcop = { video: glue.video_shown, frames: glue.frames, dialog: glue.dialog_open, depth: glue.depth_buffer, passes: glue.passes, effect: glue.set_effect, highlights: glue.highlights, place: glue.place, bareSpots: glue.bare_spots, heal: glue.heal, audio: glue.audio_callbacks, peak: glue.audio_peak, blends: glue.animation_blends, level: page.volumeLevel, has: glue.dialog_has, render: glue.render_size, player: glue.player_position, heading: glue.player_heading, state: glue.game_state, swMode: glue.sw_mode, swCounts: glue.sw_counts, swWalks: glue.sw_walks, depthPoints: glue.depth_points, controlBox: glue.dialog_place, controlText: glue.dialog_text, waits: glue.frame_waits, dialogScale: glue.dialog_scale, crowded: glue.dialog_crowded, openMission: glue.open_mission, drawList: glue.draw_list, markDrawList: glue.mark_draw_list, endMission: glue.end_mission, leftShown: glue.picture_left_shown, shell };
 	if (glue.smoke) window.fcop.settings = { state: glue.shell_state, volume: glue.shell_volume, frameRate: glue.shell_frame_rate, bind: glue.shell_bind, reset: glue.shell_reset_keys, vk: glue.shell_vk, mouseBind: glue.shell_mouse_bind };
 	// the game opens with its movies, and the browser lets them be heard only after a click or
 	// a key: it starts then. (Listening for the game's input only after that keeps the click
 	// from skipping the first movie)
-	if (lost) return;
+	if (over) return;
 	say('Click to play', 'ready');
 	await pressed();
-	if (lost) return;
+	if (over) return;
 	shell.show();
 	shell.start();
 	events(glue, scheduler, sizer, page.gameCursor);

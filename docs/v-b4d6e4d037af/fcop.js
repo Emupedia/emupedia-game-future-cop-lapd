@@ -1,20 +1,21 @@
 /* @ts-self-types="./fcop.d.ts" */
-import * as import1 from "./page.js"
-import * as import2 from "./sched.js"
+import * as import1 from "./sched.js"
+import * as import2 from "./page.js"
 import * as import3 from "./page.js"
-import * as import4 from "./sched.js"
-import * as import5 from "./page.js"
+import * as import4 from "./page.js"
+import * as import5 from "./files.js"
 import * as import6 from "./page.js"
-import * as import7 from "./page.js"
-import * as import8 from "./page.js"
+import * as import7 from "./files.js"
+import * as import8 from "./files.js"
 import * as import9 from "./page.js"
 import * as import10 from "./page.js"
 import * as import11 from "./page.js"
-import * as import12 from "./sched.js"
-import * as import13 from "./files.js"
-import * as import14 from "./files.js"
-import * as import15 from "./files.js"
+import * as import12 from "./page.js"
+import * as import13 from "./page.js"
+import * as import14 from "./sched.js"
+import * as import15 from "./page.js"
 import * as import16 from "./page.js"
+import * as import17 from "./sched.js"
 
 
 /**
@@ -728,6 +729,10 @@ function __wbg_get_imports() {
             const ret = result;
             return ret;
         },
+        __wbg_isContextLost_fbbab8b921e614b7: function(arg0) {
+            const ret = arg0.isContextLost();
+            return ret;
+        },
         __wbg_isSecureContext_e61363f740acf8de: function(arg0) {
             const ret = arg0.isSecureContext;
             return ret;
@@ -1012,22 +1017,23 @@ function __wbg_get_imports() {
     return {
         __proto__: null,
         "./fcop_bg.js": import0,
-        "./page.js": import1,
-        "./sched.js": import2,
+        "./sched.js": import1,
+        "./page.js": import2,
         "./page.js": import3,
-        "./sched.js": import4,
-        "./page.js": import5,
+        "./page.js": import4,
+        "./files.js": import5,
         "./page.js": import6,
-        "./page.js": import7,
-        "./page.js": import8,
+        "./files.js": import7,
+        "./files.js": import8,
         "./page.js": import9,
         "./page.js": import10,
         "./page.js": import11,
-        "./sched.js": import12,
-        "./files.js": import13,
-        "./files.js": import14,
-        "./files.js": import15,
+        "./page.js": import12,
+        "./page.js": import13,
+        "./sched.js": import14,
+        "./page.js": import15,
         "./page.js": import16,
+        "./sched.js": import17,
     };
 }
 
