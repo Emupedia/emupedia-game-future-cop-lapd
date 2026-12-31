@@ -931,6 +931,9 @@ Open:
       happens (2026-12-30): a movie's player no longer covers the message, a captured mouse is let go,
       and a loss while the shaders are made no longer panics. Saves and settings are written as they
       change, a won mission before its reward movie: a loss loses only a mission under way.
+      A compile can also fail some milliseconds before the browser says the context is lost
+      (2026-12-31, as the shell found): the page believes a refused shader only when the context is
+      still there a second later, and only then says the game stopped. No panic either way.
 - [x] Crash hunt in the browser build (2026-12-31, a copy with overflow checks and guard bytes
       driven from script: every mission, random input, odd window shapes, damaged files). Fixed:
       the game's draw list written past its end in very wide windows; the window still showing a

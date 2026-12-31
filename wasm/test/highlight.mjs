@@ -143,7 +143,11 @@ async function lights(page, name, spot, kind, back, turning, area = MIDDLE) {
 		await page.sleep(400);
 	}
 	const { green, spread, shows } = await look(page, area, off, ...on);
-	assert(near(await report(page), spot).length, `${name}: the robot is still there: ${JSON.stringify(await report(page))}`);
+	// (looking at the pictures held the page up: the game's frame then comes late, and a read before
+	// it has seen the thing again finds nothing lit. So it is asked for a moment)
+	let there = [];
+	for (let k = 0; k < 10 && !(there = near(await report(page), spot)).length; k++) await page.sleep(100);
+	assert(there.length, `${name}: the robot is still there: ${JSON.stringify(await report(page))}`);
 	console.log(`${name}: ${green} pixels green, spread ${spread.toFixed(3)} (${still.green} turn green by themselves unlit), shows ${shows.toFixed(2)}`);
 	assert(green > 2 * still.green + 1500, `${name}: green with the setting on`);
 	// (on average over them: the camera sways, and the robot's police lights shine onto some)

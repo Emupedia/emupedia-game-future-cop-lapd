@@ -117,13 +117,19 @@ pub fn optional<T>(make: impl FnOnce() -> T) -> Option<T> {
     (!failed).then_some(made)
 }
 
-/// A shader not taken: a panic, or inside `optional` logged and noted.
+/// A shader not taken: inside `optional` logged and noted. Else the game cannot draw without it:
+/// a panic. In the browser the page judges it instead, as a compile can fail on a context that is
+/// going some milliseconds before `lost` says so (the game goes on meanwhile, that program
+/// drawing nothing).
 fn refused(what: &str, log: String) {
     match SOFT.get() {
         Some(_) => {
             super::log!("warn: {what} not taken by the driver: {log}");
             SOFT.set(Some(true));
         }
+        #[cfg(target_arch = "wasm32")]
+        None => crate::host::web::refused_shader(&format!("{what}: {log}")),
+        #[cfg(not(target_arch = "wasm32"))]
         None => panic!("{what}: {log}"),
     }
 }

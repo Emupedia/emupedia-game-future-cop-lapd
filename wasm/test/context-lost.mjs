@@ -44,6 +44,18 @@ WebGL2RenderingContext.prototype.createShader = function (...a) {
 	}
 	return make.apply(this, a);
 };
+// window.__failShader: the next shader is answered "not compiled". 'going': the graphics go a
+// moment later, as when the card's side knows before the page does; 'there': they stay
+const ask = WebGL2RenderingContext.prototype.getShaderParameter;
+WebGL2RenderingContext.prototype.getShaderParameter = function (shader, what) {
+	const failing = window.__failShader;
+	if (!failing || what !== this.COMPILE_STATUS) return ask.call(this, shader, what);
+	window.__failShader = null;
+	window.__failed = true;
+	const lose = this.getExtension('WEBGL_lose_context');
+	if (failing === 'going') setTimeout(() => lose.loseContext(), 50);
+	return false;
+};
 `;
 /** A visit of its own, the game begun: its movies play. */
 const visit = async () => {
@@ -54,11 +66,12 @@ const visit = async () => {
 	return page;
 };
 const lose = (page) => page.evaluate(`document.getElementById('game').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext()`);
+/** What the shell's message over the game says, '' when there is none. */
+const message = (page) => page.evaluate(`(() => { const o = document.getElementById('overlay'); return o && !o.hidden ? o.textContent.replace(/\\s+/g, ' ').trim() : ''; })()`);
 /** The page says what happened, nothing is over the message, and nothing crashed. */
 const told = async (page) => {
 	await page.sleep(2000);
-	const said = await page.evaluate(`(() => { const o = document.getElementById('overlay'); return o && !o.hidden ? o.textContent.replace(/\\s+/g, ' ').trim() : ''; })()`);
-	assert.match(said, /graphics lost/i, 'the page says what happened');
+	assert.match(await message(page), /graphics lost/i, 'the page says what happened');
 	assert.equal(await page.evaluate(`!!document.getElementById('movie')`), false, 'no movie over the message');
 	assert.equal(await page.evaluate('document.pointerLockElement?.id ?? null'), null, 'the mouse is free');
 	assert.deepEqual(page.errors, [], 'no crash');
@@ -80,6 +93,30 @@ try {
 		await page.click(484, 303); // START: the 3D renderer opens
 		await page.until('window.__lost', 60_000);
 		await told(page);
+		await page.close();
+	});
+
+	await part('a shader fails just before the graphics are known to be gone', async () => {
+		const page = await visit();
+		await skipMovies(page);
+		await page.evaluate(`window.__failShader = 'going'`);
+		await page.click(484, 303);
+		await page.until('window.__failed', 60_000);
+		await told(page);
+		await page.close();
+	});
+
+	await part('a shader the graphics do not take', async () => {
+		const page = await visit();
+		await skipMovies(page);
+		await page.evaluate(`window.__failShader = 'there'`);
+		await page.click(484, 303);
+		await page.until('window.__failed', 60_000);
+		await page.sleep(3000);
+		if (process.env.SHOTS) await writeFile(join(process.env.SHOTS, 'shader-refused.png'), Buffer.from(await page.screenshot(), 'base64'));
+		assert.match(await message(page), /game stopped/i, 'the page says the game stopped');
+		assert(page.errors.some((e) => /shader/i.test(e)), `and the console says why: ${page.errors.join(' / ')}`);
+		assert.deepEqual(page.errors.filter((e) => /panicked|RuntimeError/.test(e)), [], 'no crash');
 		await page.close();
 	});
 
