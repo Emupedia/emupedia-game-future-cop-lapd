@@ -44,7 +44,8 @@ fn hex(b: &[u8]) -> String {
 }
 
 fn unhex(s: &str) -> Vec<u8> {
-    (0..s.len() / 2).filter_map(|k| u8::from_str_radix(&s[2 * k..2 * k + 2], 16).ok()).collect()
+    // (by bytes: a damaged file's text can hold characters of several)
+    s.as_bytes().chunks_exact(2).filter_map(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()).collect()
 }
 
 impl Registry {
@@ -278,3 +279,16 @@ pub const IMPORTS: &[Import] = &[
     ("RegFlushKey", 1, reg_flush_key),
     ("GetUserNameA", 2, get_user_name),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_damaged_hex_value_is_read_without_a_panic() {
+        assert_eq!(unhex("0aff"), [0x0a, 0xff]);
+        // (a character of two bytes: cut in half it stopped the game at every start)
+        assert_eq!(unhex("a\u{e9}"), Vec::<u8>::new());
+        assert_eq!(unhex("\u{e9}0a1"), [0x0a]);
+    }
+}

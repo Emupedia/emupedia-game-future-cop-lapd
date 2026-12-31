@@ -825,6 +825,7 @@ fn find_import(dll: &str, name: &str) -> Option<&'static Import> {
 /// Game functions replaced by our own (`jit::compile`).
 pub const HOOKS: &[(crate::ver::Us, crate::rt::Hook)] = &[
     (walker::GLIDE_WALKER, walker::draw_glide),
+    (wide::LIST_NEW, wide::list_new),
     (dialog::extend::PAGE_LOADERS[0], dialog::extend::load_pages::<0>),
     (dialog::extend::PAGE_LOADERS[1], dialog::extend::load_pages::<1>),
     (dialog::extend::PAGE_LOADERS[2], dialog::extend::load_pages::<2>),
@@ -882,6 +883,7 @@ pub const HOOKS: &[(crate::ver::Us, crate::rt::Hook)] = &[
     (autosave::RESET_PROGRESS, autosave::reset_progress),
     (autosave::MISSION_PROGRESS, autosave::mission_progress),
     (autosave::LOAD_PROGRESS, autosave::load_progress),
+    (autosave::READ_SAVES, autosave::read_saves),
     (autosave::QUIT_MENU, autosave::quit_menu),
     (dshow::VIDEO_PLAY, dshow::video_play),
     (dialog::HELP, dialog::help),

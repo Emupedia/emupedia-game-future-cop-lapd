@@ -96,6 +96,21 @@ pub fn set_aspect(a: Option<f32>) -> f32 {
     if k == 1.0 { 4.0 / 3.0 } else { a }
 }
 
+/// 0x411500(records, buckets): makes the display list (0x38 bytes a record), its depth buckets
+/// and some tables. The game calls it once, for 0x13a0 records (0x45aeb3), and never looks
+/// whether a record still fits.
+pub const LIST_NEW: Us = Us(0x411500);
+/// Its 5024 records were enough at 4:3. A wide window shows far more of the map: Crime War
+/// mission 2 at its start, in a window dragged flat with the shadow map on, wrote past them into
+/// the memory behind (with the default settings it came within 200).
+pub const LIST_ROOM: u32 = 4;
+
+pub fn list_new(c: &mut Cpu) {
+    let records = c.r[ESP] + 4;
+    mem().wr32(records, mem().rd32(records) * LIST_ROOM);
+    call_original(c, LIST_NEW.at());
+}
+
 fn sx(v: i32) -> i32 {
     (v as f32 * k()) as i32
 }

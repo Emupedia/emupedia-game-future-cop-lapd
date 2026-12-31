@@ -92,6 +92,10 @@ async function play() {
 		scheduler.stop();
 		shell.stop();
 		page.sound().setMuted(true);
+		// (nothing over the message: a movie's player covered it; and a captured mouse could not
+		// click Restart)
+		page.movie_stop();
+		document.exitPointerLock();
 		shell.show();
 		say('');
 		shell.showEnd('Graphics lost', 'The browser took the graphics away from this page, as it can after sleep or a graphics driver reset. Restart to play on: saved games and settings are kept.');
@@ -101,7 +105,7 @@ async function play() {
 	const measured = displayHz().then(glue.set_display_hz);
 	await Promise.race([measured, new Promise((done) => setTimeout(done, 1000))]);
 	// (for the checks: only test builds have these)
-	if (glue.smoke) window.fcop = { video: glue.video_shown, frames: glue.frames, dialog: glue.dialog_open, depth: glue.depth_buffer, passes: glue.passes, effect: glue.set_effect, highlights: glue.highlights, place: glue.place, bareSpots: glue.bare_spots, heal: glue.heal, audio: glue.audio_callbacks, peak: glue.audio_peak, blends: glue.animation_blends, level: page.volumeLevel, has: glue.dialog_has, render: glue.render_size, player: glue.player_position, heading: glue.player_heading, state: glue.game_state, swMode: glue.sw_mode, swCounts: glue.sw_counts, swWalks: glue.sw_walks, depthPoints: glue.depth_points, controlBox: glue.dialog_place, controlText: glue.dialog_text, waits: glue.frame_waits, dialogScale: glue.dialog_scale, crowded: glue.dialog_crowded, shell };
+	if (glue.smoke) window.fcop = { video: glue.video_shown, frames: glue.frames, dialog: glue.dialog_open, depth: glue.depth_buffer, passes: glue.passes, effect: glue.set_effect, highlights: glue.highlights, place: glue.place, bareSpots: glue.bare_spots, heal: glue.heal, audio: glue.audio_callbacks, peak: glue.audio_peak, blends: glue.animation_blends, level: page.volumeLevel, has: glue.dialog_has, render: glue.render_size, player: glue.player_position, heading: glue.player_heading, state: glue.game_state, swMode: glue.sw_mode, swCounts: glue.sw_counts, swWalks: glue.sw_walks, depthPoints: glue.depth_points, controlBox: glue.dialog_place, controlText: glue.dialog_text, waits: glue.frame_waits, dialogScale: glue.dialog_scale, crowded: glue.dialog_crowded, openMission: glue.open_mission, drawList: glue.draw_list, markDrawList: glue.mark_draw_list, endMission: glue.end_mission, leftShown: glue.picture_left_shown, shell };
 	if (glue.smoke) window.fcop.settings = { state: glue.shell_state, volume: glue.shell_volume, frameRate: glue.shell_frame_rate, bind: glue.shell_bind, reset: glue.shell_reset_keys, vk: glue.shell_vk, mouseBind: glue.shell_mouse_bind };
 	// the game opens with its movies, and the browser lets them be heard only after a click or
 	// a key: it starts then. (Listening for the game's input only after that keeps the click

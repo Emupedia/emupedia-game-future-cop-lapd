@@ -74,7 +74,44 @@ try {
 	});
 	const saves = await kept(second, 'save.cfg');
 	assert(saves.includes('alpha') && saves.includes('beta'), 'both saved games are there');
-	assert.deepEqual([...first.errors, ...second.errors], [], 'no errors in the pages');
+	await second.open('about:blank');
+
+	// A damaged save file: the slot last used (at 0x14) far outside the twenty. "Load Game" and
+	// Enter used to read memory that is not there.
+	const third = await browser.page({
+		before: `try {
+			const key = Object.keys(localStorage).find((k) => k.toLowerCase().endsWith('/save.cfg'));
+			const bytes = [...atob(localStorage.getItem(key))];
+			bytes.splice(0x14, 4, '\\x00', '\\x00', '\\x00', '\\x01');
+			localStorage.setItem(key, btoa(bytes.join('')));
+		} catch {}`,
+	});
+	await third.resize(1280, 960);
+	await third.open(url);
+	await begin(third);
+	await skipMovies(third);
+	await third.click(158, 77); // "Load Game"
+	await third.until('fcop.dialog()', 10_000);
+	await third.sleep(500);
+	await third.key('Enter', 13);
+	await third.sleep(1500);
+	assert.deepEqual(third.errors, [], 'no errors after "Load Game" with that file');
+	await third.open('about:blank');
+
+	// A damaged settings file: a character of several bytes in a saved value stopped the game at
+	// every start.
+	const fourth = await browser.page({
+		before: `try {
+			const key = Object.keys(localStorage).find((k) => k.toLowerCase().endsWith('/registry.txt'));
+			const line = '\\n[HKEY_LOCAL_MACHINE\\\\Software\\\\Electronic Arts\\\\Future Cop]\\nDamaged = hex(3):a\\xc3\\xa9\\n';
+			localStorage.setItem(key, btoa(atob(localStorage.getItem(key)) + line));
+		} catch {}`,
+	});
+	await fourth.resize(1280, 960);
+	await fourth.open(url);
+	await begin(fourth);
+	await skipMovies(fourth);
+	assert.deepEqual([...first.errors, ...second.errors, ...third.errors, ...fourth.errors], [], 'no errors in the pages');
 	console.log(`saves: ok (effects volume ${louder})`);
 } finally {
 	await browser.close();

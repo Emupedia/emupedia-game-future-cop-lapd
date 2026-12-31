@@ -279,10 +279,10 @@ pub fn next_view() -> NextView {
 /// left out), else 0.
 pub const NCLIP: Us = Us(0x428c10);
 /// The display list (`fps.rs`): its start, its end (where the next record goes), and how many
-/// records it holds (0x45aeb3 makes it: malloc(0x13a0 * 0x38)).
+/// records it holds (the game's 0x13a0, made longer: `wide::list_new`).
 const LIST_START: Us = Us(0x499b0c);
 const LIST_END: Us = Us(0x511dc0);
-const LIST_RECORDS: u32 = 0x13a0;
+const LIST_RECORDS: u32 = 0x13a0 * super::wide::LIST_ROOM;
 
 /// The most records the display list held at a turned-away face (`FCOP_SHADOW_LOG`).
 static PEAK: AtomicU32 = AtomicU32::new(0);

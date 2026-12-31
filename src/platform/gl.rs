@@ -128,6 +128,21 @@ fn refused(what: &str, log: String) {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    /// The page's context, asked by `lost`.
+    static CONTEXT: std::cell::RefCell<Option<web_sys::WebGl2RenderingContext>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Whether the browser has taken the graphics away (`wasm/web/main.js` then stops the game and
+/// says so). Until it does, every "did it work?" is answered "no".
+fn lost() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return CONTEXT.with_borrow(|c| c.as_ref().is_some_and(|c| c.is_context_lost()));
+    #[cfg(not(target_arch = "wasm32"))]
+    false
+}
+
 pub fn compile(gl: &glow::Context, vs: &str, fs: &str) -> glow::Program {
     unsafe {
         let p = gl.create_program().expect("GL program");
@@ -145,13 +160,15 @@ pub fn compile(gl: &glow::Context, vs: &str, fs: &str) -> glow::Program {
             gl.shader_source(s, &format!("{GLSL}{src}"));
             gl.compile_shader(s);
             if !gl.get_shader_compile_status(s) {
-                refused("shader", gl.get_shader_info_log(s));
+                if !lost() {
+                    refused("shader", gl.get_shader_info_log(s));
+                }
                 return p;
             }
             gl.attach_shader(p, s);
         }
         gl.link_program(p);
-        if !gl.get_program_link_status(p) {
+        if !gl.get_program_link_status(p) && !lost() {
             refused("shader program", gl.get_program_info_log(p));
         }
         p
@@ -230,6 +247,7 @@ impl Gl {
         use wasm_bindgen::JsCast;
         let context = canvas.get_context("webgl2").ok().flatten().ok_or("no WebGL 2")?;
         let context: web_sys::WebGl2RenderingContext = context.dyn_into().map_err(|_| "no WebGL 2")?;
+        CONTEXT.set(Some(context.clone()));
         let gl = glow::Context::from_webgl2_context(context);
         let blit = compile(&gl, BLIT_VS, BLIT_FS);
         let vao = unsafe { gl.create_vertex_array() }.map_err(|e| format!("GL vertex array: {e}"))?;
@@ -363,6 +381,18 @@ impl Gl {
         }
         self.held = false;
         self.shown = (tex, w, h, false, gamma);
+    }
+
+    /// `tex` is about to be deleted (the 3D renderer closing). Where it is the picture shown,
+    /// black of the same size takes its place: a movie's frame or a redraw before the next
+    /// picture would draw a texture that is not there.
+    pub fn forget(&mut self, tex: glow::Texture) {
+        let (shown, w, h, ..) = self.shown;
+        if shown == tex {
+            upload(&self.gl, self.frame, &vec![0; (w * h) as usize], w, h);
+            self.raw_frame = None;
+            self.shown = (self.frame, w, h, true, 1.0);
+        }
     }
 
     /// The game is paused: the picture shown is copied, darker, into a texture of our own and

@@ -107,6 +107,53 @@ try {
 		await walking.close();
 	});
 
+	await part("a mission ended: the window lets go of the renderer's picture", async () => {
+		// the 3D renderer closes and deletes its picture. A redraw before the next one (the movie's
+		// first frame, a resize) drew the deleted picture: a panic with debug assertions, a freed
+		// handle read without. Which comes first varies, so what the window holds is looked at
+		const over = await visit();
+		await over.click(484, 303);
+		await over.until('fcop.state() === 4', 90_000);
+		await over.sleep(2000);
+		await over.evaluate('fcop.endMission(true)');
+		await over.until('!fcop.depth()', 30_000);
+		assert.equal(await over.evaluate('fcop.leftShown()'), false, 'the window does not still show the deleted picture');
+		await over.sleep(2000);
+		assert.deepEqual(over.errors, [], 'no errors after the mission');
+		await over.close();
+	});
+
+	await part("a very wide window: the pictures' records stay inside the game's draw list", async () => {
+		// the game makes room for 5024 records and never looks. Crime War mission 2 needs more at
+		// its start, in a window dragged flat with the shadow map (which keeps its casters in it)
+		const wide = await visit(false);
+		await wide.evaluate('fcop.openMission(1)');
+		for (let k = 0; k < 2; k++) {
+			await wide.click(506, 47); // "map" there and back: the panel shows the mission
+			await wide.sleep(1000);
+		}
+		await wide.evaluate('fcop.effect(4, 2)');
+		await wide.click(484, 303);
+		await wide.until('fcop.state() === 4', 90_000);
+		await wide.sleep(2000);
+		const [x, y, z] = await wide.evaluate('Array.from(fcop.player())');
+		// (marked before the window is widened: the overfull list stopped the game at once)
+		await wide.evaluate('fcop.markDrawList()');
+		await wide.resize(3840, 200);
+		await wide.sleep(1000);
+		for (let yaw = 0; yaw < 4096; yaw += 256) {
+			await wide.evaluate(`fcop.place(${x}, ${y}, ${z}, ${yaw}); fcop.heal()`);
+			await wide.sleep(200);
+		}
+		assert.deepEqual(wide.errors, [], 'no errors in the wide view');
+		// (a list written to its last record was written past: the game does not stop there)
+		const [most, room] = await wide.evaluate('Array.from(fcop.drawList())');
+		const from = `from ${x},${y},${z}: ${most} records, room for ${room}`;
+		assert(most < room, `the list is not filled (${from})`);
+		assert(most > 5024, `the view needs more than the game's own 5024 (${from})`);
+		await wide.close();
+	});
+
 	await part('Precinct Assault', async () => {
 		// Precinct Assault from a fresh page, the mouse moving while it loads
 		const assault = await visit(false);

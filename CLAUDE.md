@@ -517,7 +517,9 @@ by `wasm/tools/landing-art.mjs`.) `game_files/` is git-ignored.
   pass looks every pixel up (hardware PCF, `SUN_GLSL`; full resolution, also with the AO
   off; faces the sun grazes faded in). Only what is on screen casts. Models' faces turned away
   from the camera (the game leaves them out: winding test 0x428c10, hooked `nclip`) are kept
-  while the display list is under 3/4 full (5024 records, never checked; ~1600 used in M2C):
+  while the display list is under 3/4 full (never checked by the game; its 5024 records were
+  written past in very wide windows, so `wide::list_new` makes four times as many; ~1600 used
+  in M2C):
   their records (the next at [0x511dc0]) are noted, our walker (`walk.rs`, precise mode)
   hands them to `glide::set_cast_only` (only casters, not drawn); ~300 a picture.
   `FCOP_SHADOW_FACES=0` off, `FCOP_SHADOW_LOG=1` logs them, the ring and the list's use.

@@ -1,4 +1,5 @@
-//! Separate automatic menu-progress save. Manual save.cfg slots are untouched.
+//! Separate automatic menu-progress save. Manual save.cfg slots are untouched (but for a slot
+//! number out of range, `read_saves`).
 use super::{arg, game_dir, log, mem};
 use crate::rt::{call_original, Cpu, ESP};
 use crate::ver::Us;
@@ -8,6 +9,11 @@ pub const RESET_PROGRESS: Us = Us(0x409a20);
 pub const MISSION_PROGRESS: Us = Us(0x409630);
 /// The game's manual load dialog, which copies a saved progress block.
 pub const LOAD_PROGRESS: Us = Us(0x404050);
+/// The game's reader of save.cfg, for that dialog and the save one.
+pub const READ_SAVES: Us = Us(0x403cd0);
+/// The slot last used, as the file says, and how many slots there are.
+const LAST_SLOT: Us = Us(0x498d2c);
+const SLOTS: u32 = 20;
 /// Main-menu quit button callback (asks for confirmation).
 pub const QUIT_MENU: Us = Us(0x409c60);
 const MENU_RESULT: Us = Us(0x499aa8);
@@ -73,6 +79,16 @@ pub fn reset_progress(c: &mut Cpu) {
     call_original(c, RESET_PROGRESS.at());
     if caller == STARTUP_CALL_RETURN.at() && !RESTORED.swap(true, Ordering::Relaxed) {
         restore();
+    }
+}
+
+/// The game takes the slot last used from save.cfg as it finds it, and reads that slot when
+/// "Load Game" is answered with none chosen (saving writes it): a damaged file took it far
+/// outside the game's memory.
+pub fn read_saves(c: &mut Cpu) {
+    call_original(c, READ_SAVES.at());
+    if mem().rd32(LAST_SLOT.at()) >= SLOTS {
+        mem().wr32(LAST_SLOT.at(), 0);
     }
 }
 

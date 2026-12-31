@@ -69,6 +69,54 @@ pub fn place(x: i32, y: i32, z: i32, yaw: u16) {
     platform::highlight::place(x, y, z, yaw)
 }
 
+/// Every Crime War mission open and `chosen` (0...7) the one to start: the menu shows it once its
+/// panel is built again ("map" there and back).
+#[wasm_bindgen]
+pub fn open_mission(chosen: u8) {
+    let m = platform::mem();
+    let progress = Us(0x511e00).at();
+    m.wr8(progress + 1, chosen);
+    m.wr8(progress + 2, 7);
+}
+
+/// The game's display list: its start, its end (where the next record goes) and its size in
+/// bytes.
+fn list() -> (u32, u32, u32) {
+    let m = platform::mem();
+    let start = m.rd32(Us(0x499b0c).at());
+    (start, m.rd32(Us(0x511dc0).at()), platform::block_size(start))
+}
+
+/// Mark the display list's unused records, to see how far the pictures from now on write.
+#[wasm_bindgen]
+pub fn mark_draw_list() {
+    let (start, end, size) = list();
+    platform::mem().slice(end, (start + size - end) as usize).fill(0xcd);
+}
+
+/// The most records written since `mark_draw_list`, and how many the list has room for.
+#[wasm_bindgen]
+pub fn draw_list() -> Vec<u32> {
+    let (start, _, size) = list();
+    let used = platform::mem().slice(start, size as usize).iter().rposition(|&b| b != 0xcd).map_or(0, |k| k as u32 / 0x38 + 1);
+    vec![used, size / 0x38]
+}
+
+/// The mission under way ended as the game's script ends it: won or lost.
+#[wasm_bindgen]
+pub fn end_mission(won: bool) {
+    let m = platform::mem();
+    let game = m.rd32(Us(0x511f80).at());
+    m.wr32(game + 0x40, m.rd32(game + 0x44).wrapping_sub(u32::from(!won)));
+    m.wr32(Us(0x511fb8).at(), 0xb);
+}
+
+/// The 3D renderer once closed with its picture still the window's (`platform::glide::LEFT_SHOWN`).
+#[wasm_bindgen]
+pub fn picture_left_shown() -> bool {
+    platform::glide::LEFT_SHOWN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 #[wasm_bindgen]
 pub fn depth_buffer() -> bool {
     platform::glide::has_depth_buffer()

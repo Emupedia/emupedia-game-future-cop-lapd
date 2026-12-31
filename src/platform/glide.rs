@@ -2043,6 +2043,11 @@ pub fn borrowed() -> bool {
     GLIDE.with(|g| g.try_borrow_mut().is_err())
 }
 
+/// For the browser's checks: the renderer once closed while the window still showed its picture.
+/// Drawing that deleted texture panics with debug assertions and reads a freed handle without.
+#[cfg(all(target_arch = "wasm32", feature = "web-test"))]
+pub static LEFT_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// For the browser's checks: whether the 3D picture is drawn with a depth buffer.
 #[cfg(feature = "web-test")]
 pub fn has_depth_buffer() -> bool {
@@ -2058,6 +2063,11 @@ fn sst_win_close(_: &mut Cpu) -> u32 {
             g.resolve(gl);
         });
         super::window::with_gl(|gl| gl.hold_dimmed());
+    }
+    let color = GLIDE.with(|g| g.borrow().as_ref().map(|g| g.color));
+    // (the window stops showing the renderer's picture before it is deleted)
+    if let Some(color) = color {
+        super::window::with_gl(|gl| gl.forget(color));
     }
     with(|g, gl| unsafe {
         if let Some((fbo, rb, _)) = g.ms.take() {
@@ -2091,6 +2101,10 @@ fn sst_win_close(_: &mut Cpu) -> u32 {
     });
     GLIDE.with(|s| *s.borrow_mut() = None);
     super::wide::set_aspect(None);
+    #[cfg(all(target_arch = "wasm32", feature = "web-test"))]
+    if color.is_some() && super::window::with_gl(|gl| Some(gl.shown.0) == color) == Some(true) {
+        LEFT_SHOWN.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
     1
 }
 
